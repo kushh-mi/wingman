@@ -340,6 +340,22 @@ def test_fixture_persuasion_depends_on_peer_argument():
     assert decide().responds_to == "u02"
 
 
+def test_veto_forces_switch_without_persuasion(monkeypatch):
+    users, venues = seed(date.today())
+    members = [users[uid] for uid in ("u01", "u02", "u03", "u04")]
+    options, scores, _ = rank_activities(members, venues, "wingman", "New York", set())
+
+    def vote(client, user, choices, tally, previous):
+        if not previous and user.id == "u01":
+            return agents.Vote(decision="reject", reason="I want another option.")
+        return agents.Vote(decision="accept", reason="This available option works.")
+
+    monkeypatch.setattr(agents, "claude_vote", vote)
+    selected, log = agents.ballot(members, options[:2], scores, Mock())
+    assert selected == options[1]
+    assert len(log) == 8
+
+
 def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
     group = match(client)["groups"][0]
     monkeypatch.setenv("AGENT_MODE", "claude")
