@@ -23,6 +23,7 @@ function Interests({ user, preferences, save }: EditorProps) {
     setSelected(selected.includes(name) ? selected.filter(item => item !== name) : [...selected, name]);
   }
   const pending = value && !selected.includes(value) ? [...selected, value] : selected;
+  const interests = locked && !pending.length ? ["music"] : pending;
   return (
     <>
       <p>Choose what you’d like to do as {user.name}. Shared interests account for 40% of each pair score. The six suggested interests also match venue tags.</p>
@@ -45,8 +46,8 @@ function Interests({ user, preferences, save }: EditorProps) {
       </form>
       {locked && <p>Last.fm includes music while your artists are linked.</p>}
       {pending.length > 12 && <p role="alert">Choose up to 12 interests.</p>}
-      <button className="primary" disabled={!pending.length || pending.length > 12}
-        onClick={() => save({ ...preferences, interests: pending })}>Update groups</button>
+      <button className="primary" disabled={!interests.length || interests.length > 12}
+        onClick={() => save({ ...preferences, interests })}>Update groups</button>
       <button className="text-btn" onClick={() => save({ ...preferences, interests: undefined })}>Restore demo interests</button>
     </>
   );
