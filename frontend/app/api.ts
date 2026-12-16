@@ -95,11 +95,23 @@ async function request<T>(path: string, body?: object, signal?: AbortSignal) {
   if (!response.ok || !data) {
     throw new Error(typeof data?.detail === "string" ? data.detail : "Couldn’t reach Wingman. Check the API and retry.");
   }
-  return { data: data as T, agents: response.headers.get("X-Wingman-Agents") };
+  return {
+    data: data as T,
+    agents: response.headers.get("X-Wingman-Agents"),
+    synthetic: response.headers.get("X-Wingman-Data") === "synthetic",
+  };
 }
 
+// The v1 directory includes all 30 demo profiles but keeps opt-in flags private.
+// These seeded profiles opted out of introductions in both modes.
+const demoOptOuts = new Set(["u10", "u20", "u30"]);
+
 export const api = {
-  users: (signal: AbortSignal) => request<{ users: User[] }>("users", undefined, signal),
+  async participants(signal: AbortSignal) {
+    const { data, agents, synthetic } = await request<{ users: User[] }>("users", undefined, signal);
+    const users = synthetic ? data.users.filter(user => !demoOptOuts.has(user.id)) : data.users;
+    return { users, agents };
+  },
   match: (mode: Mode, city: string, seed_user_ids: string[], signal: AbortSignal) =>
     request<Matches>("match", { mode, city, seed_user_ids }, signal),
   negotiate: (group_id: string) => request<Proposal>("negotiate", { group_id }),

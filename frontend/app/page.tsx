@@ -40,11 +40,11 @@ export default function Home() {
     const controller = new AbortController();
     const { signal } = controller;
     async function load() {
-      const { data, agents } = await api.users(signal);
+      const { users, agents } = await api.participants(signal);
       if (signal.aborted) return;
-      setUsers(data.users);
+      setUsers(users);
       setAgents(agents);
-      const selected = pairsFor(data.users, city, mode)[pairIndex];
+      const selected = pairsFor(users, city, mode)[pairIndex];
       if (!selected) throw new Error("No pair is available in this city.");
       const result = await api.match(mode, city, selected.map(user => user.id), signal);
       if (!signal.aborted) setMatches(result.data);
