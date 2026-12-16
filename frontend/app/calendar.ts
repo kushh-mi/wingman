@@ -50,6 +50,14 @@ export async function calendarConflicts(file: File, slots: string[]) {
     for (const exception of exceptions) {
       if (exception.getFirstPropertyValue("uid") === event.uid) event.relateException(exception);
     }
+    // With only RDATE, ical.js expands the list without DTSTART. Include it
+    // in the same iterator so EXDATE and rescheduled instances still apply.
+    if (!component.hasProperty("rrule")) {
+      const dates = component.getAllProperties("rdate").flatMap(property => property.getValues());
+      if (!dates.some(date => date instanceof ical.Time && date.compare(event.startDate) === 0)) {
+        component.addPropertyWithValue("rdate", event.startDate);
+      }
+    }
     const iterator = event.iterator();
     for (let date = iterator.next(); date; date = iterator.next()) {
       if (--remaining < 0) throw new Error("Export a shorter date range.");

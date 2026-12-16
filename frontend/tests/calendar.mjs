@@ -17,3 +17,10 @@ test("a future occurrence rescheduled into the requested window blocks the slot"
   assert.deepEqual(await check(series, moved), [slot]);
   assert.deepEqual(await check(series, [...moved, "STATUS:CANCELLED"]), []);
 });
+
+test("a date list includes the first event unless explicitly excluded", async () => {
+  const series = ["DTSTART:20261226T180000Z", "DTEND:20261226T190000Z", "RDATE:20270102T180000Z"];
+  assert.deepEqual(await check(series), [slot]);
+  assert.deepEqual(await check([...series, "EXDATE:20261226T180000Z"]), []);
+  assert.deepEqual(await check([...series, "RDATE:20261226T180000Z", "EXDATE:20261226T180000Z"]), []);
+});
