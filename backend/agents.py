@@ -170,7 +170,10 @@ def mismatched_reason(vote: Vote, options: list[Venue]) -> bool:
         return False
     chosen_id = vote.alternative_id or options[0].id
     reason = vote.reason.casefold()
-    mentioned = {v.id for v in options if v.name.casefold() in reason}
+    mentioned = {
+        venue.id for venue in options
+        if re.search(r"(?<!\w)" + re.escape(venue.name.casefold()) + r"(?!\w)", reason)
+    }
     return bool(mentioned) and chosen_id not in mentioned
 
 
