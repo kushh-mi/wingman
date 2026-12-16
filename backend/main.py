@@ -1,5 +1,5 @@
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from threading import Lock
@@ -13,7 +13,7 @@ from .engine import find_groups, rank_activities
 from .inventory import seed
 from .models import (
     ApproveRequest, BookRequest, Group, Matches, MatchRequest, Mode, Negotiated,
-    NegotiateRequest, Plan, PlanResponse, Replanned, ReplanRequest, Reservation, Users,
+    NegotiateRequest, Plan, PlanResponse, Profile, Replanned, ReplanRequest, Reservation, Users,
 )
 from .scoring import balanced
 
@@ -25,6 +25,36 @@ class Selection:
     group: Group
     mode: Mode
     city: str
+    profiles: dict[str, Profile]
+
+
+def personalize(users: dict[str, Profile], request: MatchRequest) -> dict[str, Profile]:
+    """Snapshot the first seed for this search, including any subsequent replans."""
+    prefs = request.preferences
+    if prefs is None:
+        return users
+    if not request.seed_user_ids or request.seed_user_ids[0] not in users:
+        raise HTTPException(422, "Choose a participant to personalize")
+    user = users[request.seed_user_ids[0]].model_copy(deep=True)
+    user.interests = prefs.interests.copy()
+    if prefs.artists:
+        user.favorite_artists = prefs.artists
+        user.music_priority = True
+        if "music" not in user.interests:
+            user.interests.append("music")
+    elif "music" not in user.interests:
+        user.favorite_artists = []
+    if prefs.arrival or prefs.departure:
+        trip = next((t for t in user.travel_plans if t.city.casefold() == request.city.casefold()), None)
+        if request.mode != "layover" or not trip or not prefs.arrival or not prefs.departure:
+            raise HTTPException(422, "Supply both times for the selected layover")
+        arrival = prefs.arrival.astimezone(trip.arrival.tzinfo)
+        departure = prefs.departure.astimezone(trip.departure.tzinfo)
+        if arrival >= departure or arrival.date() != trip.arrival.date() or departure.date() != trip.departure.date():
+            raise HTTPException(422, "Choose an ordered window on the trip date")
+        trip.arrival, trip.departure = arrival, departure
+    user.availability = [slot for slot in user.availability if slot not in prefs.blocked_slots]
+    return {**users, user.id: user}
 
 
 @dataclass
@@ -64,17 +94,18 @@ def create_app() -> FastAPI:
 
     @app.post("/api/match")
     def match(request: MatchRequest) -> Matches:
+        profiles = personalize(users, request)
         groups, metrics = find_groups(
-            users, venues, request.mode, request.city, request.seed_user_ids, set(), set(),
+            profiles, venues, request.mode, request.city, request.seed_user_ids, set(), set(),
         )
         with lock:
             for group in groups:
-                selections[group.id] = Selection(group, request.mode, request.city)
+                selections[group.id] = Selection(group, request.mode, request.city, profiles)
         return Matches(groups=groups, modal_metrics=metrics)
 
     def draft(selection: Selection, cancelled: set[str]) -> Negotiated:
         group = selection.group
-        members = [users[uid] for uid in group.member_ids]
+        members = [selection.profiles[uid] for uid in group.member_ids]
         options, scores, metrics = rank_activities(
             members, venues, selection.mode, selection.city, cancelled,
         )
@@ -159,11 +190,11 @@ def create_app() -> FastAPI:
             if request.disruption == "participant_withdrawn":
                 remaining = [uid for uid in previous.member_ids if uid not in withdrawn]
                 groups, _ = find_groups(
-                    users, venues, selection.mode, selection.city, remaining, withdrawn, cancelled,
+                    selection.profiles, venues, selection.mode, selection.city, remaining, withdrawn, cancelled,
                 )
                 if not groups:
                     raise HTTPException(409, "No eligible replacement for this participant")
-                selection = Selection(groups[0], selection.mode, selection.city)
+                selection = replace(selection, group=groups[0])
             result = draft(selection, cancelled)
             plan = result.plan.model_copy(update={"id": previous.id, "version": previous.version + 1})
             with lock:

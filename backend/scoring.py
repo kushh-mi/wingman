@@ -19,9 +19,13 @@ def pair_score(a: Profile, b: Profile) -> PairScore:
     social = {"match": 1, "friend": 0.9, "introduction": 0.4}[connection]
     interests = len(set(a.interests) & set(b.interests)) / max(len(a.interests), len(b.interests), 1)
     budget = min(a.budget, b.budget) / max(a.budget, b.budget, 1)
+    shared_artist = set(map(str.casefold, a.favorite_artists)) & set(map(str.casefold, b.favorite_artists))
+    score = 0.45 * social + 0.4 * interests + 0.15 * budget
+    if shared_artist:
+        score = min(1, score + 0.1)
     return PairScore(
         user_a=a.id, user_b=b.id, connection_type=connection,
-        score=round(0.45 * social + 0.4 * interests + 0.15 * budget, 4),
+        score=round(score, 4),
     )
 
 
@@ -52,5 +56,8 @@ def score_activity(venue: Venue, members: list[Profile]) -> dict[str, float]:
     for user in members:
         affinity = len(venue.tags.intersection(user.interests)) / len(venue.tags)
         savings = 1 - venue.cost_per_person / max(user.budget, 1)
-        scores[user.id] = round(0.3 + 0.5 * affinity + 0.2 * savings, 4)
+        score = 0.3 + 0.5 * affinity + 0.2 * savings
+        if user.music_priority and "music" in venue.tags:
+            score = min(1, score + 0.1)
+        scores[user.id] = round(score, 4)
     return scores
