@@ -1,0 +1,300 @@
+import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
+from threading import Event
+from unittest.mock import Mock
+
+import httpx
+import modal
+import pytest
+from anthropic import Anthropic
+from fastapi.testclient import TestClient
+
+from . import agents, main, modal_app, models
+from .engine import find_groups, rank_activities
+from .inventory import DURATION, seed
+from .scoring import balanced
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv("AGENT_MODE", "fixture")
+    monkeypatch.setenv("SCORING_MODE", "local")
+    with TestClient(main.create_app()) as api:
+        yield api
+
+
+def match(client, mode="wingman", city="New York", seeds=("u01", "u02")):
+    response = client.post("/api/match", json={
+        "mode": mode, "city": city, "seed_user_ids": seeds,
+    })
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def negotiate(client, group):
+    response = client.post("/api/negotiate", json={"group_id": group["id"]})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def key(plan):
+    return {"plan_id": plan["id"], "version": plan["version"]}
+
+
+def approve_all(client, plan):
+    for uid in plan["member_ids"]:
+        response = client.post("/api/approve", json={**key(plan), "user_id": uid, "approved": True})
+        assert response.status_code == 200
+
+
+def test_synthetic_users_and_cors(client):
+    origin = "http://localhost:3000"
+    response = client.get("/api/users", headers={"Origin": origin})
+    assert response.headers["access-control-allow-origin"] == origin
+    assert response.headers["x-wingman-agents"] == "fixture"
+    assert response.headers["x-wingman-data"] == "synthetic"
+    users = response.json()["users"]
+    assert len({user["id"] for user in users}) == len(users) == 30
+    assert all(user["age"] >= 18 and "opted_in" not in user for user in users)
+
+
+@pytest.mark.parametrize("mode, city", [("wingman", "New York"), ("layover", "San Francisco")])
+def test_matching_and_negotiation(client, mode, city):
+    result = match(client, mode, city)
+    groups = result["groups"]
+    assert result["modal_metrics"]["execution_mode"] == "local"
+    assert result["modal_metrics"]["tasks_completed"] >= len(groups) > 0
+    assert groups == sorted(groups, key=lambda g: g["compatibility_score"], reverse=True)
+    group = groups[0]
+    ids = group["member_ids"]
+    assert len(set(ids)) == 4 and {"u01", "u02"} <= set(ids)
+    assert len(group["pairing_scores"]) == 6
+    if mode == "wingman":
+        pairs = group["pairing_scores"]
+        assert sum(pair["connection_type"] == "friend" for pair in pairs) >= 2
+        assert pairs[0]["connection_type"] == "match"
+
+    result = negotiate(client, group)
+    plan = result["plan"]
+    assert result["modal_metrics"]["tasks_completed"] >= 2
+    assert plan["approvals"] == dict.fromkeys(ids, False)
+    assert 0 <= plan["group_score"] == balanced(list(plan["individual_scores"].values())) <= 1
+    log = result["negotiation_log"]
+    assert any(vote["decision"] == "counteroffer" for vote in log)
+    assert all("[Fixture]" in vote["reason"] for vote in log)
+    assert {vote["agent_id"] for vote in log[-4:]} == set(ids)
+    assert all(v["decision"] == "accept" and v["proposal"] == plan["activity"] for v in log[-4:])
+    activity = plan["activity"]
+    assert "capacity" not in activity and "tags" not in activity
+    for user in client.get("/api/users").json()["users"]:
+        if user["id"] not in ids:
+            continue
+        assert activity["city"] == city
+        assert activity["cost_per_person"] <= user["budget"]
+        assert activity["start_time"] in user["availability"]
+        if mode == "layover":
+            trip = user["travel_plans"][0]
+            start = datetime.fromisoformat(activity["start_time"])
+            assert trip["city"] == city
+            assert datetime.fromisoformat(trip["arrival"]) <= start
+            assert start + DURATION <= datetime.fromisoformat(trip["departure"])
+
+
+def test_hard_constraints():
+    users, venues = seed(date.today())
+    venue = venues[0]
+    seeds = ["u01", "u02", "u03", "u04"]
+
+    def feasible():
+        return find_groups(users, [venue], "wingman", venue.city, seeds, set(), set())[0]
+
+    assert feasible()
+    venue.capacity = 3
+    assert not feasible()
+    venue.capacity = 4
+    for field, value in [("opted_in", False), ("budget", 1), ("availability", []), ("city", "London")]:
+        original = users["u03"]
+        users["u03"] = original.model_copy(update={field: value})
+        assert not feasible()
+        users["u03"] = original
+
+    trip = users["u01"].travel_plans[0]
+    trip.departure = trip.arrival + timedelta(minutes=30)
+    assert not find_groups(users, venues, "layover", trip.city, seeds, set(), set())[0]
+
+
+def test_invalid_seeds_and_requests(client):
+    assert not match(client, seeds=["u01", "u03"])["groups"]
+    assert not match(client, seeds=["u10"])["groups"]
+    assert not match(client, city="London")["groups"]
+    for ids, status in [(["u01", "u01"], 422), (["missing"], 404)]:
+        response = client.post("/api/match", json={"mode": "wingman", "city": "London", "seed_user_ids": ids})
+        assert response.status_code == status
+    assert client.post("/api/negotiate", json={"group_id": "missing"}).status_code == 404
+    assert client.post("/api/book", json={"plan_id": "missing", "version": 1}).status_code == 404
+
+
+def test_past_slots_cannot_be_matched_negotiated_or_newly_booked(client, monkeypatch):
+    group = match(client)["groups"][0]
+    booked = negotiate(client, group)["plan"]
+    unbooked = negotiate(client, group)["plan"]
+    approve_all(client, booked)
+    approve_all(client, unbooked)
+    reservation = client.post("/api/book", json=key(booked)).json()
+
+    clock = Mock()
+    clock.now.return_value = datetime.now(timezone.utc) + timedelta(weeks=3)
+    monkeypatch.setattr(models, "datetime", clock)
+    assert client.post("/api/book", json=key(booked)).json() == reservation
+    assert client.post("/api/book", json=key(unbooked)).status_code == 409
+    assert client.post("/api/negotiate", json={"group_id": group["id"]}).status_code == 409
+    assert not match(client)["groups"]
+
+
+def test_book_once_after_all_humans_approve(client):
+    plan = negotiate(client, match(client)["groups"][0])["plan"]
+    request = key(plan)
+    assert client.post("/api/book", json=request).status_code == 409
+    outsider = {**request, "user_id": "u30", "approved": True}
+    assert client.post("/api/approve", json=outsider).status_code == 403
+    approve_all(client, plan)
+    vote = {**request, "user_id": "u01", "approved": False}
+    assert client.post("/api/approve", json=vote).status_code == 200
+    assert client.post("/api/book", json=request).status_code == 409
+    assert client.post("/api/approve", json={**vote, "approved": True}).status_code == 200
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        bookings = list(pool.map(lambda _: client.post("/api/book", json=request).json(), range(12)))
+    assert all(booking == bookings[0] for booking in bookings)
+    assert bookings[0]["booking_mode"] == "sandbox"
+    assert bookings[0]["reservation_id"].startswith("sandbox-")
+    assert client.post("/api/approve", json=vote).status_code == 409
+
+
+@pytest.mark.parametrize("mode, city", [("wingman", "New York"), ("layover", "San Francisco")])
+def test_disruptions_invalidate_booking_and_approvals(client, mode, city):
+    first = negotiate(client, match(client, mode, city)["groups"][0])["plan"]
+    approve_all(client, first)
+    booking = client.post("/api/book", json=key(first)).json()
+    change = {"plan_id": first["id"], "disruption": "venue_cancelled"}
+    second = client.post("/api/replan", json=change).json()["plan"]
+    assert second["version"] == 2 and first["id"] == second["id"]
+    assert first["activity"]["id"] != second["activity"]["id"]
+    assert second["approvals"] == first["approvals"]
+    assert client.post("/api/book", json=key(first)).status_code == 409
+    stale = {**key(first), "user_id": "u01", "approved": True}
+    assert client.post("/api/approve", json=stale).status_code == 409
+    assert client.post("/api/book", json=key(second)).status_code == 409
+    approve_all(client, second)
+    assert client.post("/api/book", json=key(second)).json()["reservation_id"] != booking["reservation_id"]
+
+    change["disruption"] = "participant_withdrawn"
+    assert client.post("/api/replan", json=change).status_code == 422
+    third = client.post("/api/replan", json={**change, "user_id": "u01"}).json()["plan"]
+    assert third["version"] == 3
+    assert set(second["member_ids"]) - set(third["member_ids"]) == {"u01"}
+    assert first["activity"]["id"] != third["activity"]["id"]
+    assert third["approvals"] == dict.fromkeys(third["member_ids"], False)
+    assert client.post("/api/book", json=key(third)).status_code == 409
+
+
+def test_disrupted_plan_stays_blocked_during_failure_and_retry(client, monkeypatch):
+    plan = negotiate(client, match(client)["groups"][0])["plan"]
+    approve_all(client, plan)
+    change = {"plan_id": plan["id"], "disruption": "venue_cancelled"}
+    started, release = Event(), Event()
+
+    def fail(*args):
+        started.set()
+        assert release.wait(5)
+        raise main.HTTPException(502, "Provider failed")
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor() as pool:
+        patch.setattr(main, "negotiate", fail)
+        pending = pool.submit(client.post, "/api/replan", json=change)
+        assert started.wait(5)
+        assert client.post("/api/book", json=key(plan)).status_code == 409
+        assert client.post("/api/replan", json=change).status_code == 409
+        release.set()
+        assert pending.result().status_code == 502
+    assert client.post("/api/book", json=key(plan)).status_code == 409
+    assert client.post("/api/replan", json=change).json()["plan"]["version"] == 2
+
+
+def test_modal_batch_routing(client, monkeypatch):
+    monkeypatch.setenv("SCORING_MODE", "modal")
+    calls = []
+
+    def lookup(app, name):
+        assert app == "wingman-scoring"
+        calls.append(name)
+        worker = getattr(modal_app, name)
+        return Mock(map=lambda inputs, kwargs: [worker.local(item, **kwargs) for item in inputs])
+
+    monkeypatch.setattr(modal.Function, "from_name", lookup)
+    matched = match(client)
+    result = negotiate(client, matched["groups"][0])
+    assert calls == ["score_group", "score_activity"]
+    for response in (matched, result):
+        assert response["modal_metrics"]["execution_mode"] == "modal"
+        assert response["modal_metrics"]["tasks_completed"] > 1
+    monkeypatch.setattr(modal.Function, "from_name", Mock(side_effect=RuntimeError))
+    assert client.post("/api/negotiate", json={"group_id": matched["groups"][0]["id"]}).status_code == 503
+
+
+def test_second_round_tie_restores_balanced_ranking(monkeypatch):
+    users, venues = seed(date.today())
+    members = [users[uid] for uid in ("u01", "u02", "u03", "u04")]
+    options, scores, _ = rank_activities(members, venues, "wingman", "New York", set())
+    best, second = options[:2]
+
+    def vote(user, choices, scores, tally):
+        if not tally:
+            return agents.Vote(decision="counteroffer", alternative_id=second.id, reason="Try second")
+        if tally.get(second.id) == 4 and user.id in ("u01", "u02"):
+            return agents.Vote(decision="counteroffer", alternative_id=best.id, reason="Prefer first")
+        return agents.Vote(decision="accept", reason="Agreed")
+
+    monkeypatch.setattr(agents, "fixture_vote", vote)
+    selected, log = agents.ballot(members, options, scores, None)
+    assert len(log) == 12
+    assert selected == best
+
+
+def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
+    group = match(client)["groups"][0]
+    monkeypatch.setenv("AGENT_MODE", "claude")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    request = {"group_id": group["id"]}
+    assert client.post("/api/negotiate", json=request).status_code == 503
+    contexts = []
+    vote = {"decision": "accept", "reason": "The activity fits my schedule."}
+
+    def respond(request):
+        body = json.loads(request.content)
+        assert body["tool_choice"]["name"] == "vote"
+        context = json.loads(body["messages"][0]["content"])
+        contexts.append(context)
+        return httpx.Response(200, json={
+            "id": "test", "type": "message", "role": "assistant", "model": body["model"],
+            "content": [{"type": "tool_use", "id": "test", "name": "vote", "input": vote}],
+            "stop_reason": "tool_use", "usage": {"input_tokens": 10, "output_tokens": 5},
+        })
+
+    def offline_client(**kwargs):
+        return Anthropic(http_client=httpx.Client(transport=httpx.MockTransport(respond)), **kwargs)
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "offline-test-only")
+    monkeypatch.setattr(agents, "Anthropic", offline_client)
+    result = negotiate(client, group)
+    assert len(contexts) == len(result["negotiation_log"]) == 4
+    assert len({context["budget"] for context in contexts}) == 4
+    assert all(set(context) == {
+        "budget", "interests", "current_id", "feasible_activities", "previous_votes_by_activity",
+    } for context in contexts)
+    assert not any(result["plan"]["approvals"].values())
+    vote.update(decision="counteroffer", alternative_id="unknown")
+    assert client.post("/api/negotiate", json=request).status_code == 502
+    vote.clear()
+    vote.update(decision="reject", reason="I would prefer something else.")
+    assert client.post("/api/negotiate", json=request).status_code == 409
