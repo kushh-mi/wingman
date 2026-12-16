@@ -1,6 +1,7 @@
 """Independent ballots with a public record of the preceding round."""
 
 import json
+import logging
 import os
 import re
 from collections import Counter
@@ -12,6 +13,9 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .models import Activity, AgentDecision, Profile, Venue
+
+logger = logging.getLogger(__name__)
+MAX_ROUNDS = 3
 
 
 class Vote(BaseModel):
@@ -122,10 +126,11 @@ def needs_reply(agent_id: str, previous: list[PublicDecision], options: list[Ven
 
 def claude_vote(
     client: Anthropic, user: Profile, options: list[Venue], tally: dict[str, int],
-    previous: list[PublicDecision],
+    previous: list[PublicDecision], round_number: int,
 ) -> Vote:
     context = {
         "agent_id": user.id,
+        "round_number": round_number,
         "interests": [tag for tag in user.interests if any(tag in v.tags for v in options)],
         "current_id": options[0].id,
         "feasible_activities": [
@@ -153,16 +158,16 @@ def claude_vote(
 def request_vote(client: Anthropic, context: dict, require_reply: bool) -> Vote:
     # Strict tool schemas support enums. Pydantic checks the reason length locally.
     current = context["feasible_activities"][0]
-    alternatives = [activity["id"] for activity in context["feasible_activities"][1:]]
-    decisions = ["accept", "reject"]
-    properties = {"decision": {"type": "string", "enum": decisions}}
-    required = ["decision"]
+    # One choice binds each counteroffer to its ID and keeps alternatives off accept/reject votes.
+    alternatives = {
+        f"counteroffer {activity['id']}": activity["id"]
+        for activity in context["feasible_activities"][1:]
+    }
+    properties = {
+        "choice": {"type": "string", "enum": ["accept", "reject", *alternatives]},
+    }
+    required = ["choice"]
     reason = {"type": "string", "description": "Explain the tradeoff in at most 250 characters."}
-    if alternatives:
-        decisions.append("counteroffer")
-        properties["alternative_id"] = {
-            "type": "string", "enum": alternatives, "description": "Only for a counteroffer.",
-        }
     peers = {
         vote["agent_id"]: vote["name"] for vote in context["previous_decisions"]
         if vote["agent_id"] != context["agent_id"]
@@ -177,7 +182,7 @@ def request_vote(client: Anthropic, context: dict, require_reply: bool) -> Vote:
             required.append("responds_to")
         guidance = (
             "Reply directly to a peer by name about their previous argument. Set responds_to to their ID. "
-            "The current activity leads after votes and group fit. Seek agreement within three rounds. "
+            "The current activity leads after votes and group fit. "
             "Accept a reasonable compromise even if another choice fits you better. Explain what you gain "
             "and give up. Counter only for a substantial unresolved concern. Reject only for a dealbreaker, "
             "as rejection permanently removes the current option. If a veto removed your choice, say so. "
@@ -185,6 +190,11 @@ def request_vote(client: Anthropic, context: dict, require_reply: bool) -> Vote:
         )
     else:
         guidance = "First round. Counter only for a clearly stronger personal fit. Omit responds_to."
+    if context["round_number"] == MAX_ROUNDS:
+        guidance += (
+            " This is the final round. A counteroffer or rejection means the group leaves without a plan. "
+            "Decide whether the current option is acceptable for your participant, even if not their first choice."
+        )
     # Generate the peer ID before the public reply so the text addresses that argument.
     properties["reason"] = reason
     required.append("reason")
@@ -205,7 +215,7 @@ def request_vote(client: Anthropic, context: dict, require_reply: bool) -> Vote:
         tools=[{
             "name": "vote",
             "strict": True,
-            "description": "Cast a vote. Provide alternative_id only for a counteroffer.",
+            "description": "Choose accept, reject, or a specific counteroffer from the listed choices.",
             "input_schema": {
                 "type": "object", "properties": properties, "required": required, "additionalProperties": False,
             },
@@ -215,7 +225,15 @@ def request_vote(client: Anthropic, context: dict, require_reply: bool) -> Vote:
     calls = [block for block in response.content if block.type == "tool_use" and block.name == "vote"]
     if len(calls) != 1:
         raise ValueError("Expected a single vote")
-    return Vote.model_validate(calls[0].input)
+    fields = dict(calls[0].input)
+    choice = fields.pop("choice", None)
+    if fields.keys() - {"reason", "responds_to"}:
+        raise ValueError("Unexpected vote fields")
+    if choice in ("accept", "reject"):
+        return Vote(decision=choice, **fields)
+    if not isinstance(choice, str) or choice not in alternatives:
+        raise ValueError("Invalid counteroffer")
+    return Vote(decision="counteroffer", alternative_id=alternatives[choice], **fields)
 
 
 def negotiate(
@@ -229,7 +247,15 @@ def negotiate(
     try:
         with Anthropic(timeout=15, max_retries=1) as client:
             return ballot(members, options, scores, client)
-    except (AnthropicError, ValueError) as exc:
+    except AnthropicError as exc:
+        logger.warning("Claude request failed (%s, HTTP %s)", type(exc).__name__, getattr(exc, "status_code", None))
+        raise HTTPException(502, "Claude request failed. Please try again.") from exc
+    except ValueError as exc:
+        # ValidationError text can contain the model's input. Log only the failed fields.
+        if isinstance(exc, ValidationError):
+            logger.warning("Invalid Claude fields: %s", [(e["loc"], e["type"]) for e in exc.errors()])
+        else:
+            logger.warning("Invalid Claude ballot (%s)", type(exc).__name__)
         raise HTTPException(502, "Claude failed to return valid decisions for all participants") from exc
 
 
@@ -247,7 +273,7 @@ def ballot(
             individual = {v.id: scores[v.id][user.id] for v in options}
             vote = fixture_vote(user, options, individual, tally, previous)
         else:
-            vote = claude_vote(client, user, options, tally, previous)
+            vote = claude_vote(client, user, options, tally, previous, round_number)
         if vote.responds_to is not None and not any(
             v.agent_id == vote.responds_to and v.agent_id != user.id for v in previous
         ):
@@ -267,7 +293,7 @@ def ballot(
         )
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for _ in range(3):
+        for round_number in range(1, MAX_ROUNDS + 1):
             votes = list(pool.map(decide, members))
             log.extend(votes)
             if all(v.decision == "accept" for v in votes):

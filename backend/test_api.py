@@ -345,7 +345,7 @@ def test_veto_forces_switch_without_persuasion(monkeypatch):
     members = [users[uid] for uid in ("u01", "u02", "u03", "u04")]
     options, scores, _ = rank_activities(members, venues, "wingman", "New York", set())
 
-    def vote(client, user, choices, tally, previous):
+    def vote(client, user, choices, tally, previous, round_number):
         if not previous and user.id == "u01":
             return agents.Vote(decision="reject", reason="I want another option.")
         return agents.Vote(decision="accept", reason="This available option works.")
@@ -363,7 +363,7 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
     request = {"group_id": group["id"]}
     assert client.post("/api/negotiate", json=request).status_code == 503
     contexts = []
-    vote = {"decision": "accept", "reason": "The activity fits my schedule."}
+    vote = {"choice": "accept", "reason": "The activity fits my schedule."}
     debate = False
     long_reason = False
     omit_reply = False
@@ -375,6 +375,9 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
         contexts.append(context)
         schema = body["tools"][0]["input_schema"]
         assert body["tools"][0]["strict"] is True
+        assert schema["properties"]["choice"]["enum"] == [
+            "accept", "reject", *[f"counteroffer {a['id']}" for a in context["feasible_activities"][1:]],
+        ]
         assert "maxLength" not in schema["properties"]["reason"]
         if context["previous_decisions"]:
             peers = {d["agent_id"] for d in context["previous_decisions"]} - {context["agent_id"]}
@@ -384,15 +387,14 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
             assert "responds_to" not in schema["properties"]
         reply = vote
         if long_reason and context["agent_id"] == "u01" and "feedback" not in context:
-            reply = {"decision": "accept", "reason": "a" * 280}
+            reply = {"choice": "accept", "reason": "a" * 280}
         if debate and context["agent_id"] == "u01":
             if not context["previous_decisions"]:
-                reply = {"decision": "counteroffer", "reason": "I'd prefer a music venue.",
-                         "alternative_id": context["feasible_activities"][1]["id"]}
+                reply = {"choice": schema["properties"]["choice"]["enum"][2], "reason": "I'd prefer a music venue."}
             else:
-                reply = {"decision": "accept", "reason": "Leo's timing works for me too.", "responds_to": "u02"}
+                reply = {"choice": "accept", "reason": "Leo's timing works for me too.", "responds_to": "u02"}
         elif debate and context["previous_decisions"] and not omit_reply:
-            reply = {"decision": "accept", "reason": "Maya, the vinyl party costs more.", "responds_to": "u01"}
+            reply = {"choice": "accept", "reason": "Maya, the vinyl party costs more.", "responds_to": "u01"}
         return httpx.Response(200, json={
             "id": "test", "type": "message", "role": "assistant", "model": body["model"],
             "content": [{"type": "tool_use", "id": "test", "name": "vote", "input": reply}],
@@ -408,7 +410,8 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
     assert len(contexts) == len(result["negotiation_log"]) == 4
     assert len({context["agent_id"] for context in contexts}) == 4
     assert all(set(context) == {
-        "agent_id", "interests", "current_id", "feasible_activities", "previous_votes_by_activity", "previous_decisions",
+        "agent_id", "round_number", "interests", "current_id", "feasible_activities",
+        "previous_votes_by_activity", "previous_decisions",
     } for context in contexts)
     assert not any(result["plan"]["approvals"].values())
     contexts.clear()
@@ -440,12 +443,13 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
     vote.update(responds_to="outsider")
     assert client.post("/api/negotiate", json=request).status_code == 502
     vote.pop("responds_to")
-    vote.update(decision="counteroffer", alternative_id="unknown")
+    vote.update(choice="counteroffer unknown")
     assert client.post("/api/negotiate", json=request).status_code == 502
     vote.clear()
-    vote.update(decision="reject", reason="I would prefer something else.")
+    vote.update(choice="reject", reason="I would prefer something else.")
     contexts.clear()
     assert client.post("/api/negotiate", json=request).status_code == 409
     assert len(contexts) == 12
+    assert [c["round_number"] for c in contexts] == [1] * 4 + [2] * 4 + [3] * 4
     assert all(c["previous_votes_by_activity"] == {} for c in contexts)
     assert all(len(c["previous_decisions"]) == 4 for c in contexts[4:])
