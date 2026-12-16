@@ -40,9 +40,10 @@ export async function calendarConflicts(file: File, slots: string[]) {
   const exceptions = components.filter(component => component.hasProperty("recurrence-id"));
   let remaining = 50000;
   for (const component of components) {
-    if (component.hasProperty("recurrence-id")) continue;
     const event = new ical.Event(component, { exceptions: [] });
-    if (!event.isRecurring()) {
+    // A moved event can start inside the window even if its original date falls after cutoff.
+    if (event.isRecurrenceException() && !component.hasProperty("dtstart")) continue;
+    if (event.isRecurrenceException() || !event.isRecurring()) {
       check(event, event.startDate, event.endDate);
       continue;
     }
