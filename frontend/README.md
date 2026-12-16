@@ -24,4 +24,10 @@ npm start
 - Choose **Let agents plan**. Review each agent’s vote by round and approve as all four participants to enable sandbox booking. **Replan** simulates a venue cancellation or withdrawal. Each new version needs four fresh approvals.
 - The API supplies scoring metrics, agent mode and synthetic profiles. Local demo settings display **Fixture mode** and **Local scoring**. Portraits and venue images are generated illustrations of the demo inventory.
 
-The frontend keeps the current selection in memory. Reloading starts a new search.
+## Personalizing the demo
+
+- **Your interests** edits the first person in the pair. The six suggested interests correspond to venue tags. Custom interests count toward pair overlap. Open **How we scored this group** for the people and interests behind each score.
+- **Last.fm** ranks the five most frequent artists in a CSV with one row per play and an Artist column. Headerless artist, album, track, date exports work too. To enable three-month username lookup, [create a Last.fm application](https://www.last.fm/api/account/create), put `LASTFM_API_KEY` in `frontend/.env.local` and restart Next.js. The server calls [user.getTopArtists](https://www.last.fm/api/show/user.getTopArtists). Only the artist names go to the matching API.
+- **Calendar** reads an exported iCalendar file in the browser. Busy events block overlapping 90-minute activities for that mode. All-day and floating events use the venue’s local time. Layover also lets you change arrival and departure on the demo trip date. For Maya in San Francisco, try extending departure to 10 PM and blocking 6–7 PM. The 7 PM start stays available. Download an iCalendar event after booking. Reimport to refresh calendar data.
+
+Preferences, top artists and blocked slots persist per demo profile in this tab’s session storage. Reloading starts a new search. Restore defaults in each editor to remove overrides.

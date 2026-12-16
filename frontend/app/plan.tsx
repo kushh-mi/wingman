@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 import type { Booking, Disruption, Proposal, User } from "./api";
 import { day, Modal, percent, Portrait, price, time } from "./shared";
+import { downloadBooking } from "./calendar";
 
 type PlanProps = {
   members: User[];
@@ -108,6 +109,9 @@ export function PlanView({ members, proposal, booking, disruption, busy, approve
           <div className="receipt" role="status">
             <b><CircleCheck size={19} />{booking.booking_mode} booking · {booking.status}</b>
             <code>{booking.reservation_id}</code>
+            <button className="export-booking" onClick={() => downloadBooking(plan)}>
+              <CalendarDays size={16} /> Add to calendar (.ics)
+            </button>
           </div>
         ) : (
           <button className="primary" disabled={busy || count !== members.length} onClick={book}>

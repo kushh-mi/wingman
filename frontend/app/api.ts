@@ -1,3 +1,5 @@
+import type { searchPreferences } from "./preferences";
+
 export type Mode = "wingman" | "layover";
 
 export type Traveler = {
@@ -12,6 +14,7 @@ export type User = {
   age: number;
   city: string;
   interests: string[];
+  favorite_artists: string[];
   friends: string[];
   matches: string[];
   budget: number;
@@ -109,11 +112,14 @@ const demoOptOuts = new Set(["u10", "u20", "u30"]);
 export const api = {
   async participants(signal: AbortSignal) {
     const { data, agents, synthetic } = await request<{ users: User[] }>("users", undefined, signal);
-    const users = synthetic ? data.users.filter(user => !demoOptOuts.has(user.id)) : data.users;
+    const users = data.users.filter(user => !synthetic || !demoOptOuts.has(user.id))
+      .map(user => ({ ...user, favorite_artists: user.favorite_artists ?? [] }));
     return { users, agents };
   },
-  match: (mode: Mode, city: string, seed_user_ids: string[], signal: AbortSignal) =>
-    request<Matches>("match", { mode, city, seed_user_ids }, signal),
+  match: (mode: Mode, city: string, seed_user_ids: string[], preferences: ReturnType<typeof searchPreferences>, signal: AbortSignal) =>
+    request<Matches>("match", { mode, city, seed_user_ids, preferences }, signal),
+  lastfm: (username: string) => request<{ artists: string[] }>("lastfm", { username }),
+  lastfmStatus: (signal: AbortSignal) => request<{ enabled: boolean }>("lastfm", undefined, signal),
   negotiate: (group_id: string) => request<Proposal>("negotiate", { group_id }),
   approve: (plan: Plan, user_id: string) => request<{ plan: Plan }>("approve", {
     plan_id: plan.id, version: plan.version, user_id, approved: !plan.approvals[user_id],
