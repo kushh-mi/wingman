@@ -319,7 +319,7 @@ body:has(dialog[open]) { overflow: hidden }
 .replay-link:hover, .review-shortcut:hover { text-decoration: underline }
 .intro:has(+ .negotiation) { margin: 26px 0 22px }
 .negotiation { overflow: hidden }
-.playback, .rounds, .rounds button, .decision, .speakers { display: flex; align-items: center }
+.playback, .rounds, .rounds button, .decision { display: flex; align-items: center }
 .playback { padding: 16px 26px; border-bottom: 1px solid var(--line); gap: 12px }
 .rounds { gap: 4px; padding: 4px; border-radius: 30px; background: #f4f2ef }
 .rounds button { border-radius: 24px; font-size: 14px; font-weight: 600; padding: 8px 18px }
@@ -327,7 +327,7 @@ body:has(dialog[open]) { overflow: hidden }
 .playback-label { margin-left: auto; color: var(--muted); font-size: 13px }
 .review-shortcut { padding-left: 20px; margin-left: 8px; border-left: 1px solid var(--line) }
 .round-body { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr) }
-.thread { padding: 24px 32px 30px; display: grid; align-content: start; gap: 18px; position: relative }
+.thread { padding: 22px 28px; display: grid; align-content: start; gap: 12px }
 .thread > :not(:last-child)::before {
   content: "";
   position: absolute;
@@ -354,14 +354,15 @@ body:has(dialog[open]) { overflow: hidden }
 .relay-icon { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; color: white; background: var(--ink); border-radius: 50% }
 .relay p { margin-top: 2px }
 .relay strong { color: var(--ink) }
-.speakers { flex-direction: column; padding: 4px 0 }
-.speakers .avatar { outline: 3px solid white }
-.speakers .avatar + .avatar { margin-top: -11px }
 .reply { --tone: #287153; --tint: #f0f8f3 }
 .reply.counteroffer { --tone: #6947a3; --tint: #f6f1fc }
 .reply.reject { --tone: #ad3830; --tint: #fff1ee }
-.bubble { padding: 15px 20px; border-radius: 4px 20px 20px; background: var(--tint); overflow-wrap: anywhere; flex: 1 }
-.decision { gap: 5px; flex-wrap: wrap; font-size: 14px; font-weight: 650; color: var(--tone); margin: 5px 0 }
+.bubble { padding: 12px 16px; border-radius: 4px 20px 20px; background: var(--tint); overflow-wrap: anywhere; flex: 1 }
+.decision { gap: 5px; flex-wrap: wrap; font-size: 14px; font-weight: 650; color: var(--tone); margin-bottom: 5px }
+.decision b { color: var(--ink); margin-right: 8px }
+.argument { color: var(--tone); font-size: 13px; margin-bottom: 5px }
+.argument summary { font-weight: 550 }
+.argument blockquote { padding: 6px 10px; margin: 5px 0 8px; border-left: 2px solid var(--tone); background: #ffffff9c }
 .decision span { margin-left: auto; font-size: 12px; background: white; border-radius: 20px; padding: 4px 10px }
 .bubble p { color: #524f54 }
 .tally { display: flex; flex-direction: column; padding: 28px; background: var(--paper); border-left: 1px solid var(--line) }
@@ -375,7 +376,7 @@ body:has(dialog[open]) { overflow: hidden }
 .handoff { display: flex; gap: 10px; border-top: 1px solid var(--line); margin: 24px 0; padding-top: 18px }
 .handoff svg { flex-shrink: 0; color: var(--red) }
 .handoff p { color: #534f4e }
-.tally .primary { margin-top: auto }
+.tally .primary { margin-top: 8px }
 .approvals { padding: 29px }
 .approvals > p { margin: 10px 0 21px }
 .agent { display: flex; gap: 13px; border-top: 1px solid var(--line); padding: 15px 0; align-items: center }
@@ -383,11 +384,28 @@ body:has(dialog[open]) { overflow: hidden }
 .agent p { font-size: 13px }
 .agent button { display: flex; align-items: center; gap: 5px; font-weight: 600; font-size: 13px; margin-left: auto; border-radius: 20px; padding: 8px 14px; border: 1px solid #e3ded8 }
 .agent button:hover:not(:disabled) { border-color: #a89e9b }
-.agent button[aria-pressed=true], .receipt { background: #e7f6ee; color: #27634c; border-color: transparent }
-.approvals .primary, .receipt { margin-top: 14px }
-.receipt { text-align: center; border-radius: 15px; padding: 14px }
-.receipt b { display: flex; justify-content: center; align-items: center; text-transform: capitalize; gap: 6px }
-.receipt code { font-size: 12px; overflow-wrap: anywhere }
+.agent button[aria-pressed=true] { background: #e7f6ee; color: #27634c; border-color: transparent }
+.approvals .primary { margin-top: 14px }
+.changes { grid-column: 1 / -1; padding: 18px 26px }
+.changes table { width: 100%; table-layout: fixed; text-align: left; font-size: 14px }
+.changes caption { text-align: left; font-size: 20px; font-weight: 650; margin-bottom: 8px }
+.changes th, .changes td { padding: 5px 0 }
+.changes th { font-weight: 580 }
+.changes tbody tr { border-top: 1px solid var(--line) }
+.changes td:nth-child(2) { color: var(--muted) }
+.changes .changed { font-weight: 650; color: #ad3830 }
+.confirmation-banner { display: flex; align-items: center; gap: 24px; overflow: hidden; background: #edf7ee }
+.confirmation-banner img { width: 22%; height: 114px; object-fit: cover }
+.confirmation-banner h2 { display: flex; align-items: center; gap: 10px; color: #235e43; margin-bottom: 5px }
+.tickets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px }
+.ticket { padding: 18px 24px }
+.ticket h3 { font-size: 18px; font-weight: 650; letter-spacing: -.035em }
+.ticket .avatar + div p { color: #27634c; font-size: 12px }
+.ticket > b { display: block; margin-top: 12px }
+.ticket > p { margin-top: 3px }
+.ticket .reference { border-top: 1px dashed #dcd6cf; margin-top: 12px; padding-top: 10px; font-size: 13px }
+.reference code { font-size: 12px; overflow-wrap: anywhere; color: var(--ink) }
+.booking-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 18px }
 
 @media (max-width: 1050px) {
   .wrap { width: 94% }
@@ -470,7 +488,14 @@ body:has(dialog[open]) { overflow: hidden }
   .thread > :not(:last-child)::before { left: 16px; top: 32px }
   .thread { gap: 13px }
   .reply, .relay { gap: 10px }
-  .relay-icon, .speakers .avatar { width: 32px; height: 32px }
+  .relay-icon, .reply .avatar { width: 32px; height: 32px }
+  .tickets { grid-template-columns: minmax(0, 1fr) }
+  .ticket, .changes, .confirmation-banner { padding: 16px }
+  .confirmation-banner img { display: none }
+  .confirmation-banner h2 { font-size: 19px }
+  .changes table { font-size: 12px }
+  .changes th, .changes td { padding-right: 4px }
+  .decision b { flex-basis: 100% }
   .bubble { padding: 12px 14px }
   .bubble p, .relay p, .decision { font-size: 13px }
   .decision span { margin-left: 0 }

@@ -2,13 +2,14 @@ import { useState } from "react";
 import {
   ArrowRight, CalendarDays, Check, CircleCheck, LoaderCircle, MapPin, Play, RefreshCcw, Wallet,
 } from "lucide-react";
-import type { Booking, Disruption, Proposal, User } from "./api";
+import type { Booking, Disruption, Plan, Proposal, User } from "./api";
 import { day, Modal, percent, Portrait, price, time, venuePhoto } from "./shared";
 import { downloadBooking } from "./calendar";
 
 type PlanProps = {
   members: User[];
   proposal: Proposal;
+  previousPlan?: Plan;
   booking?: Booking;
   disruption?: Disruption;
   busy: boolean;
@@ -19,7 +20,67 @@ type PlanProps = {
   replay: () => void;
 };
 
-export function PlanView({ members, proposal, booking, disruption, busy, approve, book, replan, restart, replay }: PlanProps) {
+function Changes({ before, after }: { before: Plan; after: Plan }) {
+  const rows = [
+    ["Activity", (plan: Plan) => plan.activity.name],
+    ["Local time", (plan: Plan) => day(plan.activity.start_time) + " · " + time(plan.activity.start_time)],
+    ["Per person", (plan: Plan) => price(plan.activity.cost_per_person, plan.activity.currency)],
+    ["Group fit", (plan: Plan) => percent(plan.group_score)],
+    ["Approvals", (plan: Plan) => plan.member_ids.filter(id => plan.approvals[id]).length + "/" + plan.member_ids.length],
+  ] as const;
+  return (
+    <section className="panel changes">
+      <table>
+        <caption>What changed</caption>
+        <thead>
+          <tr><th scope="col">Plan</th><th scope="col">Before · v{before.version}</th><th scope="col">After · v{after.version}</th></tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, value]) => (
+            <tr key={label}><th scope="row">{label}</th><td>{value(before)}</td>
+              <td className={value(before) !== value(after) ? "changed" : ""}>{value(after)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function Confirmations({ plan, booking, members }: { plan: Plan; booking: Booking; members: User[] }) {
+  const { activity } = plan;
+  return (
+    <section className="confirmed" aria-label="Sandbox confirmations">
+      <div className="panel confirmation-banner" role="status">
+        <img src={venuePhoto(activity)} alt="" />
+        <div>
+          <h2><CircleCheck size={23} /> Sandbox booking confirmed</h2>
+          <p>All {members.length} participants approved plan v{plan.version}. Invitations are ready to download.</p>
+        </div>
+      </div>
+      <div className="tickets">
+        {members.map(user => (
+          <article className="panel ticket" key={user.id}>
+            <div className="flex items-center gap-3">
+              <span className="avatar"><Portrait user={user} /></span>
+              <div><h3>{user.name}, you’re booked!</h3><p>Sandbox confirmation</p></div>
+            </div>
+            <b>{activity.name} · {activity.city}</b>
+            <p>{activity.description}</p>
+            <p>{day(activity.start_time)} · {time(activity.start_time)} local · {price(activity.cost_per_person, activity.currency)} per person</p>
+            <p className="reference">Reservation <code>{booking.reservation_id}</code></p>
+            <button className="export-booking" onClick={() => downloadBooking(plan)}
+              aria-label={`Download calendar invitation for ${user.name} (.ics)`}>
+              <CalendarDays size={16} /> Calendar invitation (.ics)
+            </button>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function PlanView({ members, proposal, previousPlan, booking, disruption, busy, approve, book, replan, restart, replay }: PlanProps) {
   const [editing, setEditing] = useState(false);
   const { plan, negotiation_log: votes } = proposal;
   const { activity, approvals } = plan;
@@ -30,8 +91,36 @@ export function PlanView({ members, proposal, booking, disruption, busy, approve
     replan(request);
   };
 
+  const editor = editing && (
+    <Modal title="What changed?" close={() => setEditing(false)}>
+      <p>A new plan will replace this version and require four fresh approvals.</p>
+      <button className="choice mt-4" onClick={() => change({ disruption: "venue_cancelled" })}>
+        The venue canceled <ArrowRight size={16} />
+      </button>
+      {members.map(user => <button className="choice" key={user.id}
+        onClick={() => change({ disruption: "participant_withdrawn", user_id: user.id })}>
+        {user.name} can’t make it <ArrowRight size={16} />
+      </button>)}
+    </Modal>
+  );
+
+  if (booking) {
+    return (
+      <>
+        <Confirmations booking={booking} plan={plan} members={members} />
+        <div className="booking-actions">
+          {rounds > 0 && <button className="text-btn" onClick={replay}><Play size={15} /> Replay negotiation</button>}
+          <button className="text-btn" onClick={() => setEditing(true)}>Replan</button>
+          <button className="text-btn" onClick={restart}>Start over</button>
+        </div>
+        {editor}
+      </>
+    );
+  }
+
   return (
     <div className="workspace plan">
+      {previousPlan && !disruption && <Changes before={previousPlan} after={plan} />}
       <div>
         <section className="panel venue">
           <img src={venuePhoto(activity)} alt={activity.name} />
@@ -59,8 +148,8 @@ export function PlanView({ members, proposal, booking, disruption, busy, approve
           <h2>Group approvals</h2>
           <span className="version">Plan v{plan.version}</span>
         </div>
-        <p>{disruption ? "This plan has changed. A new vote is required." : booking ?
-          "Everyone approved this version." : "All four agents agreed. Approve as each participant to book."}</p>
+        <p>{disruption ? "This plan is no longer valid." : previousPlan ?
+          "The new plan needs four fresh approvals." : "All four agents agreed. Approve as each participant to book."}</p>
         {members.map(user => (
           <div key={user.id} className="agent">
             <span className="avatar"><Portrait user={user} /></span>
@@ -68,7 +157,7 @@ export function PlanView({ members, proposal, booking, disruption, busy, approve
               <b>{user.name}</b>
               <p>{percent(plan.individual_scores[user.id])} activity fit</p>
             </div>
-            <button disabled={busy || !!booking || !!disruption} aria-pressed={approvals[user.id]}
+            <button disabled={busy || !!disruption} aria-pressed={approvals[user.id]}
               aria-label={`${approvals[user.id] ? "Revoke approval" : "Approve"} as ${user.name}`}
               onClick={() => approve(user.id)}>
               {approvals[user.id] ? <><Check size={15} />Approved</> : "Approve"}
@@ -79,14 +168,6 @@ export function PlanView({ members, proposal, booking, disruption, busy, approve
           <button className="primary" disabled={busy} onClick={() => replan(disruption)}>
             {busy ? "Replanning…" : "Retry replanning"} <RefreshCcw size={17} className={busy ? "animate-spin" : ""} />
           </button>
-        ) : booking ? (
-          <div className="receipt" role="status">
-            <b><CircleCheck size={19} />{booking.booking_mode} booking · {booking.status}</b>
-            <code>{booking.reservation_id}</code>
-            <button className="export-booking" onClick={() => downloadBooking(plan)}>
-              <CalendarDays size={16} /> Add to calendar (.ics)
-            </button>
-          </div>
         ) : (
           <button className="primary" disabled={busy || count !== members.length} onClick={book}>
             {count === members.length ? <>Book in sandbox <ArrowRight size={17} /></> :
@@ -96,21 +177,10 @@ export function PlanView({ members, proposal, booking, disruption, busy, approve
         )}
         <div className="flex items-center justify-center gap-6">
           {!disruption && <button className="text-btn" disabled={busy} onClick={() => setEditing(true)}>Replan</button>}
-          <button className="text-btn" disabled={busy} onClick={restart}>{booking ? "Start over" : "Back to groups"}</button>
+          <button className="text-btn" disabled={busy} onClick={restart}>Back to groups</button>
         </div>
       </section>
-      {editing && (
-        <Modal title="What changed?" close={() => setEditing(false)}>
-          <p>A new plan will replace this version and require four fresh approvals.</p>
-          <button className="choice mt-4" onClick={() => change({ disruption: "venue_cancelled" })}>
-            The venue canceled <ArrowRight size={16} />
-          </button>
-          {members.map(user => <button className="choice" key={user.id}
-            onClick={() => change({ disruption: "participant_withdrawn", user_id: user.id })}>
-            {user.name} can’t make it <ArrowRight size={16} />
-          </button>)}
-        </Modal>
-      )}
+      {editor}
     </div>
   );
 }

@@ -21,8 +21,8 @@ npm start
 
 - Wingman starts with Maya and Leo in New York. Switch the city, select a different pairing, browse the ranked groups, or expand the group map for all six pair scores.
 - Layover shows the travelers’ local time windows and highlights the shared interval. The default pair travels to San Francisco.
-- Choose **Let agents plan** to replay the negotiation. The coordinator shares activity vote totals between rounds. Each round shows the agents’ public reasons and any switches. Pause or select a round to inspect it, or choose **View plan** to skip ahead.
-- Approve as all four participants to enable sandbox booking. **Replay negotiation** revisits the votes for this version. **Replan** simulates a venue cancellation or withdrawal and opens a fresh replay. Each new version needs four fresh approvals.
+- Choose **Let agents plan** to replay the negotiation. With the public-arguments backend, the coordinator shares each proposal, public reason and vote tally between rounds. Select a response to read the argument it cites. Changed votes expand that argument automatically. Pause or select a round to inspect it, or choose **View plan** to skip ahead.
+- Approve as all four participants to enable sandbox booking. A confirmed reservation opens four individual sandbox confirmations with downloadable calendar invitations. **Replay negotiation** revisits this version. **Replan** simulates a venue cancellation or withdrawal, clears the confirmations and opens a fresh replay. **Review plan** compares both versions before four fresh approvals.
 - The API supplies scoring metrics, agent mode and synthetic profiles. Local demo settings display **Fixture mode** and **Local scoring**. Portraits and venue images are generated illustrations of the demo inventory.
 
 ## Personalizing the demo
