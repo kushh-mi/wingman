@@ -276,14 +276,13 @@ dialog {
   color: var(--ink);
   width: min(90vw, 445px);
 }
-dialog::backdrop { background: #241b1960; backdrop-filter: blur(4px) }
+dialog::backdrop { background: #241b196b }
 .modal-inner { padding: 26px }
 body:has(dialog[open]) { overflow: hidden }
 .choice, .score-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 0; border-top: 1px solid var(--line); width: 100% }
 .choice:hover { color: var(--red) }
 .pair { display: flex; align-items: center; font-weight: 550 }
 .pair .avatar + .avatar { margin: 0 10px 0 -12px; outline: 2px solid white }
-.score-row span { margin-left: auto; color: var(--accent); font-size: 13px }
 .profile { display: flex; align-items: center; gap: 18px }
 .profile img { width: 36%; border-radius: 15px }
 
@@ -294,7 +293,7 @@ body:has(dialog[open]) { overflow: hidden }
 .overlap { position: absolute; height: 100%; background: #ffd8ce88; border-inline: 1px dashed var(--red) }
 .track { position: relative; height: 76px; border-bottom: 1px solid #49455415 }
 .traveler { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 630; position: absolute; left: -110px; top: 18px }
-.bar { position: absolute; top: 21px; border-radius: 20px; text-align: center; font-size: 12px; line-height: 34px; font-weight: 650; background: #e0d9f9; color: #553d96; white-space: nowrap }
+.bar { position: absolute; border-radius: 20px; background: #e0d9f9 }
 .track:nth-of-type(odd) .bar { background: #c6e9df; color: #22594c }
 .overlap-key { font-size: 14px; display: flex; align-items: center; justify-content: center; gap: 9px; font-weight: 580 }
 .overlap-key span { width: 15px; height: 15px; background: #ffd8ce; border-radius: 4px }
@@ -399,12 +398,105 @@ body:has(dialog[open]) { overflow: hidden }
   .traveler { left: -86px; font-size: 12px; gap: 4px; top: 14px }
   .traveler .avatar { width: 30px; height: 30px }
   .track { height: 58px }
-  .bar { top: 14px; font-size: 10px; line-height: 30px }
   .agent { gap: 9px }
   .agent button { padding: 7px 9px }
   .log { padding: 18px }
   footer { font-size: 11px; flex-wrap: wrap; gap: 8px }
 }
+.intro:has(+ .personalize) { margin: 28px 0 20px }
+.personalize {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-block: 1px solid var(--line);
+  padding: 12px 0;
+  margin-bottom: 23px;
+}
+.personalize > button {
+  display: flex;
+  text-align: left;
+  align-items: center;
+  gap: 13px;
+  padding: 3px 24px;
+  min-width: 0;
+}
+.personalize > button:first-child { padding-left: 0 }
+.personalize > button:last-of-type { padding-right: 0 }
+.personalize > button + button { border-left: 1px solid var(--line) }
+.personalize > button:hover b, .score-link { color: #b63732 }
+.personalize > button svg { flex-shrink: 0 }
+.personalize > button svg:last-child { color: #938984; margin-left: auto }
+.personalize > button:nth-child(2) svg:first-child { color: #cf2525 }
+.personalize > button span { min-width: 0; font-size: 14px }
+.personalize small {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.personalize > button:first-child small { text-transform: capitalize }
+.score-link { font-size: 13px; font-weight: 600; margin-top: 4px; text-decoration: underline; text-underline-offset: 3px }
+.score-row p { font-size: 13px; overflow-wrap: anywhere }
+.editor { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) }
+.editor .text-btn { margin: 0; padding: 0 }
+.editor [role=alert] { color: #b63732 }
+.editor input, .entry button, .upload, .interest-options button {
+  padding: 11px 14px;
+  border: 1px solid #dcd7d2;
+  border-radius: 12px;
+  min-width: 0;
+}
+.editor input { width: 100%; font-size: 16px }
+.editor button:disabled { cursor: default; opacity: .65 }
+.entry, .interest-options, .window-inputs, .export-booking, .upload, .interest-options button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.entry button { background: var(--ink); color: white; flex-shrink: 0 }
+.interest-options { flex-wrap: wrap }
+.interest-options button {
+  text-transform: capitalize;
+  overflow-wrap: anywhere;
+  border-radius: 22px;
+  font-size: 14px;
+  padding: 8px 13px;
+}
+.interest-options button[aria-pressed=true] { color: #ae332d; background: #fff2ec; border-color: #f2b8ac }
+.window-inputs label { font-size: 13px; font-weight: 600; flex: 1; min-width: 0 }
+.window-inputs input { display: block; margin-top: 6px; font-weight: 450 }
+.upload { position: relative; justify-content: center; font-weight: 580; background: var(--paper) }
+.upload input { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer }
+.artists, .slots { display: grid; gap: 9px; font-size: 14px; overflow-wrap: anywhere }
+.artists button, .slots > div { display: flex; align-items: center; gap: 8px; padding-top: 9px; border-top: 1px solid var(--line) }
+.artists button { text-align: left; gap: 12px }
+.artists small { display: block; color: var(--muted) }
+.artists svg { flex-shrink: 0 }
+.artists svg:last-child, .slots span { margin-left: auto }
+.artists button:hover:not(:disabled) { color: #bb3029 }
+.favorites button { text-transform: none; background: #fff2ec; border-color: #f2b8ac }
+.catalog { font-size: 12px; margin-top: -7px }
+.manual { overflow-wrap: anywhere }
+.music-import summary { font-size: 14px; font-weight: 550 }
+.music-import p { margin: 10px 0 }
+.slots span { color: var(--muted) }
+.slots .free, .export-booking { color: #226752 }
+.export-booking { font-weight: 600; margin: 10px auto 0 }
+.track-time { position: absolute; right: 0; top: 9px; font-size: 12px; font-weight: 600 }
+.track .bar { height: 18px; top: 33px }
+.profile, .facts { overflow-wrap: anywhere }
+@media (max-width: 670px) {
+  .personalize { padding: 10px 0; margin-bottom: 16px }
+  .personalize > button { flex-direction: column; gap: 5px; padding: 2px 6px; text-align: center }
+  .personalize > button span { width: 100%; font-size: 12px }
+  .personalize > button svg:last-child { display: none }
+  .personalize small { font-size: 11px }
+  .track-time { top: 8px; font-size: 11px }
+  .track .bar { height: 14px; top: 28px }
+  .window-inputs input { padding: 7px 5px }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important }
 }

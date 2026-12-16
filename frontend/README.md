@@ -24,4 +24,10 @@ npm start
 - Choose **Let agents plan**. Review each agent’s vote by round and approve as all four participants to enable sandbox booking. **Replan** simulates a venue cancellation or withdrawal. Each new version needs four fresh approvals.
 - The API supplies scoring metrics, agent mode and synthetic profiles. Local demo settings display **Fixture mode** and **Local scoring**. Portraits and venue images are generated illustrations of the demo inventory.
 
-The frontend keeps the current selection in memory. Reloading starts a new search.
+## Personalizing the demo
+
+- **Your interests** edits the first person in the pair. The six suggested interests correspond to venue tags. Custom interests count toward pair overlap. Open **How we scored this group** for the people and interests behind each score.
+- **Music** searches the [Apple iTunes Search API](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/) without credentials. Choose up to five favorites. Try SZA and Kendrick Lamar with Maya in New York, then check the score breakdown for Leo and Noah. You can also enter names manually or import a Last.fm CSV with an Artist column and one row per play. Headerless artist, album, track, date exports work too. The browser ranks the five most frequent artists. Only artist names go to the matching API.
+- **Calendar** reads an exported iCalendar file in the browser. Busy events block overlapping 90-minute activities for that mode. All-day and floating events use the venue’s local time. Layover also lets you change arrival and departure on the demo trip date. For Maya in San Francisco, try extending departure to 10 PM and blocking 6–7 PM. The 7 PM start stays available. Download an iCalendar event after booking. Reimport to refresh calendar data.
+
+Preferences, top artists and blocked slots persist per demo profile in this tab’s session storage. Reloading starts a new search. Restore defaults in each editor to remove overrides.
