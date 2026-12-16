@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { CalendarDays, Check, ChevronRight, Disc3, Plus, SlidersHorizontal, Upload } from "lucide-react";
-import { api, type Mode, type User } from "./api";
+import { useState } from "react";
+import { CalendarDays, Check, ChevronRight, Disc3, Plus, SlidersHorizontal, Upload, X } from "lucide-react";
+import { api, type Artist, type Mode, type User } from "./api";
 import { calendarConflicts, duration } from "./calendar";
 import { readArtists, slotsFor, type Preferences } from "./preferences";
 import { day, Modal, time } from "./shared";
@@ -44,7 +44,7 @@ function Interests({ user, preferences, save }: EditorProps) {
           onChange={event => setInput(event.target.value)} />
         <button disabled={!value || pending.length > 12}>Add</button>
       </form>
-      {locked && <p>Last.fm includes music while your artists are linked.</p>}
+      {locked && <p>Music stays selected while you have favorite artists.</p>}
       {pending.length > 12 && <p role="alert">Choose up to 12 interests.</p>}
       <button className="primary" disabled={!interests.length || interests.length > 12}
         onClick={() => save({ ...preferences, interests })}>Update groups</button>
@@ -67,54 +67,94 @@ function ImportFile({ accept, label, read, busy }: {
 }
 
 function Music({ preferences, save }: EditorProps) {
-  const [enabled, setEnabled] = useState<boolean>();
-  useEffect(() => {
-    const controller = new AbortController();
-    api.lastfmStatus(controller.signal).then(result => setEnabled(result.data.enabled))
-      .catch(() => { if (!controller.signal.aborted) setEnabled(false); });
-    return () => controller.abort();
-  }, []);
-  const [username, setUsername] = useState("");
-  const [music, setMusic] = useState(preferences.music);
+  const [term, setTerm] = useState("");
+  const [selected, setSelected] = useState(preferences.music?.artists ?? []);
+  const [results, setResults] = useState<Artist[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const query = term.trim();
+  const full = selected.length >= 5;
+  const picked = (name: string) => selected.some(other => other.toLowerCase() === name.toLowerCase());
+
+  function resetSearch() {
+    setResults([]);
+    setError("");
+    setTerm("");
+  }
+
   async function load(file?: File) {
     setBusy(true);
     setError("");
+    setResults([]);
     try {
-      if (file) setMusic({ source: "Listening history CSV", artists: await readArtists(file) });
-      else {
-        const { data } = await api.lastfm(username.trim());
-        setMusic({ source: "@" + username.trim() + " · 3 months", artists: data.artists });
+      if (file) {
+        setSelected(await readArtists(file));
+        setTerm("");
+      } else {
+        const { data } = await api.artists(query);
+        setResults(data.artists);
+        if (!data.artists.length) setError("No artists found. Check the spelling or add the name manually.");
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Couldn’t read the library.");
+      setError(reason instanceof Error ? reason.message : "Couldn’t load artists.");
     } finally {
       setBusy(false);
     }
   }
+
+  function add(name: string) {
+    if (full || picked(name)) return;
+    setSelected([...selected, name]);
+    resetSearch();
+  }
+
   return (
     <>
-      <p>Compare your top five artists with the group’s demo favorites. A shared artist adds up to 10 points to a pair. Music venues also get up to 10 extra points for you.</p>
-      {enabled && <form className="entry" onSubmit={event => { event.preventDefault(); load(); }}>
-        <input aria-label="Last.fm username" placeholder="Last.fm username" value={username} maxLength={64}
-          disabled={busy} onChange={event => setUsername(event.target.value)} />
-        <button disabled={busy || !username.trim()}>Look up</button>
-      </form>}
-      <ImportFile accept=".csv,text/csv" label="Import Last.fm CSV" read={load} busy={busy} />
-      <p>One row per play with an Artist column. Only the top names go to matching.</p>
-      {enabled === false && <p>Username lookup needs a Last.fm API key on this server.</p>}
-      {busy && <p role="status">Reading library…</p>}
-      {error && <p role="alert">{error}</p>}
-      {music && <div className="artists">
-        <b>{music.source}</b>
-        {music.artists.map(artist => <a key={artist} href={"https://www.last.fm/music/" + encodeURIComponent(artist)}
-          target="_blank" rel="noreferrer"><Disc3 size={16} />{artist}<ChevronRight size={15} /></a>)}
+      <p>Pick up to five artists. A shared favorite adds up to 10 points to a pair. Music venues also get up to 10 extra points for you.</p>
+      {selected.length > 0 && <div className="interest-options favorites" aria-label="Selected artists">
+        {selected.map(name =>
+          <button key={name} disabled={busy} aria-label={"Remove " + name}
+            onClick={() => setSelected(selected.filter(artist => artist !== name))}>
+            {name}<X size={14} />
+          </button>
+        )}
       </div>}
-      <button className="primary" disabled={busy || !music || !!error} onClick={() => save({ ...preferences, music })}>
+      {full ? <p>Remove an artist to pick another.</p> : <>
+        <form className="entry" onSubmit={event => { event.preventDefault(); load(); }}>
+          <input aria-label="Artist name" placeholder="Search artists" value={term} maxLength={120}
+            disabled={busy} onChange={event => {
+              setResults([]);
+              setError("");
+              setTerm(event.target.value);
+            }} />
+          <button disabled={busy || !query}>Search</button>
+        </form>
+        {results.length > 0 && <div className="artists">
+          {results.map(({ name, genre }) =>
+            <button key={name} disabled={picked(name)} onClick={() => add(name)}>
+              <Disc3 size={19} /><span><b>{name}</b>{genre && <small>{genre}</small>}</span>
+              {picked(name) ? <Check size={17} /> : <Plus size={17} />}
+            </button>
+          )}
+        </div>}
+        <p className="catalog">Artist search by Apple Music</p>
+        {query && !picked(query) && !results.some(artist => artist.name.toLowerCase() === query.toLowerCase()) &&
+          <button className="text-btn manual" disabled={busy} onClick={() => add(query)}>
+            Add “{query}” manually
+          </button>}
+      </>}
+      {busy && <p role="status">Loading artists…</p>}
+      {error && <p role="alert">{error}</p>}
+      <button className="primary" disabled={busy || !selected.length}
+        onClick={() => save({ ...preferences, music: { artists: selected } })}>
         Use these artists
       </button>
-      {preferences.music && <button className="text-btn" onClick={() => save({ ...preferences, music: undefined })}>Remove Last.fm</button>}
+      <details className="music-import">
+        <summary>Import listening history</summary>
+        <p>Replace your selection with the top five artists from a Last.fm CSV. Use one row per play with an Artist column.</p>
+        <ImportFile accept=".csv,text/csv" label="Choose CSV" read={load} busy={busy} />
+      </details>
+      {preferences.music && <button className="text-btn" onClick={() => save({ ...preferences, music: undefined })}>Restore demo artists</button>}
     </>
   );
 }
@@ -185,7 +225,7 @@ export function Personalize(props: EditorProps & { active: User; busy: boolean }
   const trip = active.travel_plans[0];
   const controls = [
     { title: "Your interests", info: active.interests.join(", "), icon: SlidersHorizontal, editor: Interests },
-    { title: "Last.fm", info: preferences.music?.artists.join(", ") ?? "Add your music", icon: Disc3, editor: Music },
+    { title: "Music", info: preferences.music?.artists.join(", ") ?? "Find artists", icon: Disc3, editor: Music },
     { title: mode === "layover" ? "Layover calendar" : "Calendar",
       info: calendar?.imported ? (calendar.blocked.length === 1 ? "1 blocked start" : calendar.blocked.length + " blocked starts") :
         mode === "layover" ? time(trip.arrival) + " – " + time(trip.departure) : "Check for conflicts",

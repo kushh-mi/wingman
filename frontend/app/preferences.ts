@@ -10,7 +10,7 @@ export type Calendar = {
 
 export type Preferences = {
   interests?: string[];
-  music?: { source: string; artists: string[] };
+  music?: { artists: string[] };
   wingman?: Calendar;
   layover?: Calendar;
 };

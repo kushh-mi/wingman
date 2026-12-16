@@ -469,10 +469,17 @@ body:has(dialog[open]) { overflow: hidden }
 .upload { position: relative; justify-content: center; font-weight: 580; background: var(--paper) }
 .upload input { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer }
 .artists, .slots { display: grid; gap: 9px; font-size: 14px; overflow-wrap: anywhere }
-.artists a, .slots > div { display: flex; align-items: center; gap: 8px; padding-top: 9px; border-top: 1px solid var(--line) }
+.artists button, .slots > div { display: flex; align-items: center; gap: 8px; padding-top: 9px; border-top: 1px solid var(--line) }
+.artists button { text-align: left; gap: 12px }
+.artists small { display: block; color: var(--muted) }
 .artists svg { flex-shrink: 0 }
 .artists svg:last-child, .slots span { margin-left: auto }
-.artists a:hover { color: #bb3029 }
+.artists button:hover:not(:disabled) { color: #bb3029 }
+.favorites button { text-transform: none; background: #fff2ec; border-color: #f2b8ac }
+.catalog { font-size: 12px; margin-top: -7px }
+.manual { overflow-wrap: anywhere }
+.music-import summary { font-size: 14px; font-weight: 550 }
+.music-import p { margin: 10px 0 }
 .slots span { color: var(--muted) }
 .slots .free, .export-booking { color: #226752 }
 .export-booking { font-weight: 600; margin: 10px auto 0 }

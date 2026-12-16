@@ -1,6 +1,7 @@
 import type { searchPreferences } from "./preferences";
 
 export type Mode = "wingman" | "layover";
+export type Artist = { name: string; genre: string };
 
 export type Traveler = {
   city: string;
@@ -118,8 +119,7 @@ export const api = {
   },
   match: (mode: Mode, city: string, seed_user_ids: string[], preferences: ReturnType<typeof searchPreferences>, signal: AbortSignal) =>
     request<Matches>("match", { mode, city, seed_user_ids, preferences }, signal),
-  lastfm: (username: string) => request<{ artists: string[] }>("lastfm", { username }),
-  lastfmStatus: (signal: AbortSignal) => request<{ enabled: boolean }>("lastfm", undefined, signal),
+  artists: (term: string) => request<{ artists: Artist[] }>("artists", { term }),
   negotiate: (group_id: string) => request<Proposal>("negotiate", { group_id }),
   approve: (plan: Plan, user_id: string) => request<{ plan: Plan }>("approve", {
     plan_id: plan.id, version: plan.version, user_id, approved: !plan.approvals[user_id],
