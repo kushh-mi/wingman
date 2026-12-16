@@ -1,6 +1,10 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Check, ChevronDown, Cpu, Heart, MapPin, Plane, UsersRound, X } from "lucide-react";
-import type { Metrics, Mode, User } from "./api";
+import type { Activity, Metrics, Mode, User } from "./api";
+
+export function venuePhoto(activity: Activity) {
+  return "/" + activity.name.toLowerCase().replaceAll(" ", "-") + ".webp";
+}
 
 export const percent = (value: number) => Math.round(value * 100) + "%";
 

@@ -307,19 +307,75 @@ body:has(dialog[open]) { overflow: hidden }
 .venue ul { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 20px; border-top: 1px solid var(--line); padding-top: 20px }
 .venue li { font-size: 14px; font-weight: 550; display: flex; align-items: center; gap: 7px }
 .venue li svg { width: 17px; color: var(--red) }
-.log { grid-column: 1 / -1; padding: 20px 26px }
-.log summary { display: flex; align-items: center; gap: 10px; font-weight: 630 }
-.log summary span { font-size: 13px; margin-left: auto; color: var(--muted); font-weight: 450 }
-.log[open] summary svg { rotate: 180deg }
-.log h3 { margin: 22px 0 10px; font-size: 15px; font-weight: 650; color: var(--red) }
-.ballot { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(217px, 100%), 1fr)); gap: 12px }
-.vote { font-size: 14px; padding: 16px; background: var(--paper); border-radius: 16px }
-.vote .avatar { width: 34px; height: 34px }
-.vote b { display: inline-block }
-.vote b::first-letter { text-transform: uppercase }
-.vote .accept { color: #317454 }
-.vote .reject { color: #b43c36 }
-.vote .counteroffer { color: #8061b8 }
+.replay-link, .review-shortcut {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #ad3830;
+  font-weight: 620;
+  font-size: 14px;
+}
+.replay-link { margin-top: 20px }
+.replay-link:hover, .review-shortcut:hover { text-decoration: underline }
+.intro:has(+ .negotiation) { margin: 26px 0 22px }
+.negotiation { overflow: hidden }
+.playback, .rounds, .rounds button, .decision, .speakers { display: flex; align-items: center }
+.playback { padding: 16px 26px; border-bottom: 1px solid var(--line); gap: 12px }
+.rounds { gap: 4px; padding: 4px; border-radius: 30px; background: #f4f2ef }
+.rounds button { border-radius: 24px; font-size: 14px; font-weight: 600; padding: 8px 18px }
+.rounds button[aria-pressed=true] { background: var(--ink); color: white }
+.playback-label { margin-left: auto; color: var(--muted); font-size: 13px }
+.review-shortcut { padding-left: 20px; margin-left: 8px; border-left: 1px solid var(--line) }
+.round-body { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr) }
+.thread { padding: 24px 32px 30px; display: grid; align-content: start; gap: 18px; position: relative }
+.thread > :not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 20px;
+  top: 40px;
+  bottom: -22px;
+  border-left: 1px dashed #d8cec4;
+}
+.reply, .relay {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  position: relative;
+  animation: reveal .35s ease-out both;
+}
+.reply:nth-child(2) { animation-delay: .25s }
+.reply:nth-child(3) { animation-delay: .65s }
+.reply:nth-child(4) { animation-delay: 1.05s }
+.reply:nth-child(5) { animation-delay: 1.45s }
+@keyframes reveal {
+  from { opacity: 0; transform: translateY(6px) }
+  to { opacity: 1; transform: translateY(0) }
+}
+.relay-icon { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; color: white; background: var(--ink); border-radius: 50% }
+.relay p { margin-top: 2px }
+.relay strong { color: var(--ink) }
+.speakers { flex-direction: column; padding: 4px 0 }
+.speakers .avatar { outline: 3px solid white }
+.speakers .avatar + .avatar { margin-top: -11px }
+.reply { --tone: #287153; --tint: #f0f8f3 }
+.reply.counteroffer { --tone: #6947a3; --tint: #f6f1fc }
+.reply.reject { --tone: #ad3830; --tint: #fff1ee }
+.bubble { padding: 15px 20px; border-radius: 4px 20px 20px; background: var(--tint); overflow-wrap: anywhere; flex: 1 }
+.decision { gap: 5px; flex-wrap: wrap; font-size: 14px; font-weight: 650; color: var(--tone); margin: 5px 0 }
+.decision span { margin-left: auto; font-size: 12px; background: white; border-radius: 20px; padding: 4px 10px }
+.bubble p { color: #524f54 }
+.tally { display: flex; flex-direction: column; padding: 28px; background: var(--paper); border-left: 1px solid var(--line) }
+.candidate { display: flex; align-items: center; gap: 15px; margin-top: 22px }
+.candidate img { height: 76px; width: 84px; border-radius: 14px; object-fit: cover }
+.candidate > div { flex: 1; font-size: 17px }
+.candidate p { font-size: 13px; margin-top: 2px }
+.vote-track { height: 6px; background: #ebe5de; border-radius: 6px; overflow: hidden; margin-top: 10px }
+.vote-track div { background: var(--red); height: 100%; border-radius: inherit; animation: count-votes .75s ease-out .75s both; transform-origin: left }
+@keyframes count-votes { from { transform: scaleX(0) } }
+.handoff { display: flex; gap: 10px; border-top: 1px solid var(--line); margin: 24px 0; padding-top: 18px }
+.handoff svg { flex-shrink: 0; color: var(--red) }
+.handoff p { color: #534f4e }
+.tally .primary { margin-top: auto }
 .approvals { padding: 29px }
 .approvals > p { margin: 10px 0 21px }
 .agent { display: flex; gap: 13px; border-top: 1px solid var(--line); padding: 15px 0; align-items: center }
@@ -343,6 +399,11 @@ body:has(dialog[open]) { overflow: hidden }
   .timeline { padding: 24px }
 }
 @media (max-width: 850px) {
+  .round-body { grid-template-columns: minmax(0, 1fr) }
+  .tally { border: 0; border-top: 1px solid var(--line) }
+  .playback { flex-wrap: wrap; gap: 8px }
+  .playback-label { order: 1; width: 100% }
+  .review-shortcut { margin-left: auto; padding-left: 0; border: none }
   .wrap { width: min(92%, 650px) }
   .workspace { grid-template-columns: 1fr }
   .topbar { height: 72px }
@@ -400,7 +461,21 @@ body:has(dialog[open]) { overflow: hidden }
   .track { height: 58px }
   .agent { gap: 9px }
   .agent button { padding: 7px 9px }
-  .log { padding: 18px }
+  .intro:has(+ .negotiation) h1 { font-size: min(9vw, 45px) }
+  .playback { padding: 12px 14px }
+  .rounds button { font-size: 12px; padding: 7px 9px }
+  .playback .circle { width: 30px; height: 30px }
+  .playback-label, .review-shortcut { font-size: 12px }
+  .thread, .tally { padding: 18px 14px }
+  .thread > :not(:last-child)::before { left: 16px; top: 32px }
+  .thread { gap: 13px }
+  .reply, .relay { gap: 10px }
+  .relay-icon, .speakers .avatar { width: 32px; height: 32px }
+  .bubble { padding: 12px 14px }
+  .bubble p, .relay p, .decision { font-size: 13px }
+  .decision span { margin-left: 0 }
+  .candidate { margin-top: 15px }
+  .handoff { margin: 18px 0 }
   footer { font-size: 11px; flex-wrap: wrap; gap: 8px }
 }
 .intro:has(+ .personalize) { margin: 28px 0 20px }
