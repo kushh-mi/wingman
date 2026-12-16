@@ -340,6 +340,15 @@ def test_fixture_persuasion_depends_on_peer_argument():
     assert decide().responds_to == "u02"
 
 
+def test_vote_reason_matches_complete_venue_names():
+    _, venues = seed(date.today())
+    options = [venues[3], venues[1]]  # Your Turn, Side B
+    vote = agents.Vote(decision="accept", reason="We can play side by side.")
+    assert not agents.mismatched_reason(vote, options)
+    vote.reason = "I prefer ‘SIDE B’ for the music."
+    assert agents.mismatched_reason(vote, options)
+
+
 def test_veto_forces_switch_without_persuasion(monkeypatch):
     users, venues = seed(date.today())
     members = [users[uid] for uid in ("u01", "u02", "u03", "u04")]
