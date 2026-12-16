@@ -365,13 +365,23 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
     contexts = []
     vote = {"decision": "accept", "reason": "The activity fits my schedule."}
     debate = False
+    long_reason = False
 
     def respond(request):
         body = json.loads(request.content)
         assert body["tool_choice"]["name"] == "vote"
         context = json.loads(body["messages"][0]["content"])
         contexts.append(context)
+        schema = body["tools"][0]["input_schema"]
+        if context["previous_decisions"]:
+            peers = {d["agent_id"] for d in context["previous_decisions"]} - {context["agent_id"]}
+            assert set(schema["properties"]["responds_to"]["enum"]) == peers
+            assert "responds_to" in schema["required"]
+        else:
+            assert "responds_to" not in schema["required"]
         reply = vote
+        if long_reason and context["agent_id"] == "u01" and "feedback" not in context:
+            reply = {"decision": "accept", "reason": "a" * 280}
         if debate and context["agent_id"] == "u01":
             if not context["previous_decisions"]:
                 reply = {"decision": "counteroffer", "reason": "I'd prefer a music venue.",
@@ -396,6 +406,14 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
         "agent_id", "interests", "current_id", "feasible_activities", "previous_votes_by_activity", "previous_decisions",
     } for context in contexts)
     assert not any(result["plan"]["approvals"].values())
+    contexts.clear()
+    long_reason = True
+    result = negotiate(client, group)
+    assert len(contexts) == 5
+    assert [c["agent_id"] for c in contexts if "feedback" in c] == ["u01"]
+    assert len(result["negotiation_log"]) == 4
+    assert all(v["reason"] == vote["reason"] for v in result["negotiation_log"])
+    long_reason = False
     contexts.clear()
     debate = True
     result = negotiate(client, group)
