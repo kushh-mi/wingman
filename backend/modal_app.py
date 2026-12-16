@@ -4,7 +4,11 @@ import modal
 
 from . import scoring
 
-image = modal.Image.debian_slim().pip_install("pydantic==2.13.4").add_local_python_source("backend")
+image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .pip_install("pydantic==2.13.4")
+    .add_local_python_source("backend")
+)
 app = modal.App("wingman-scoring", image=image)
 
 
