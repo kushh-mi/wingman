@@ -81,6 +81,7 @@ class AgentDecision(BaseModel):
     decision: Literal["accept", "reject", "counteroffer"]
     reason: str
     proposal: Activity | None = None
+    responds_to: str | None = None
 
 
 class ModalMetrics(BaseModel):

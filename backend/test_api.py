@@ -289,7 +289,7 @@ def test_second_round_tie_restores_balanced_ranking(monkeypatch):
     options, scores, _ = rank_activities(members, venues, "wingman", "New York", set())
     best, second = options[:2]
 
-    def vote(user, choices, scores, tally):
+    def vote(user, choices, scores, tally, previous):
         if not tally:
             return agents.Vote(decision="counteroffer", alternative_id=second.id, reason="Try second")
         if tally.get(second.id) == 4 and user.id in ("u01", "u02"):
@@ -302,6 +302,44 @@ def test_second_round_tie_restores_balanced_ranking(monkeypatch):
     assert selected == best
 
 
+def test_fixture_counteroffer_compromise_and_public_replies(client):
+    group = match(client)["groups"][0]
+    log = negotiate(client, group)["negotiation_log"]
+    assert log == negotiate(client, group)["negotiation_log"]
+    assert len(log) == 8
+    assert len({v["reason"] for v in log}) == len(log)
+    first = {v["agent_id"]: v for v in log[:4]}
+    assert first["u01"]["decision"] == "counteroffer"
+    assert "music" in first["u01"]["reason"]
+    compromise = next(v for v in log[4:] if v["agent_id"] == "u01")
+    assert compromise["decision"] == "accept"
+    assert compromise["proposal"] != first["u01"]["proposal"]
+    peer = first[compromise["responds_to"]]
+    assert peer["agent_id"] != "u01"
+    assert "food" in peer["reason"].lower() and "food" in compromise["reason"]
+
+
+def test_fixture_persuasion_depends_on_peer_argument():
+    users, venues = seed(date.today())
+    current, favorite = venues[3], venues[1]
+    scores = {current.id: 0.5, favorite.id: 0.9}
+    previous = [
+        agents.PublicDecision(agent_id="u01", name="Maya", decision="counteroffer",
+                              proposal=favorite, reason="I prefer music."),
+        agents.PublicDecision(agent_id="u02", name="Leo", decision="accept",
+                              proposal=current, reason="I like games."),
+    ]
+
+    def decide():
+        return agents.fixture_vote(users["u01"], [current, favorite], scores,
+                                   {current.id: 1, favorite.id: 1}, previous)
+
+    assert decide().decision == "counteroffer"
+    previous[1].reason = "I like the food and games."
+    assert decide().decision == "accept"
+    assert decide().responds_to == "u02"
+
+
 def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
     group = match(client)["groups"][0]
     monkeypatch.setenv("AGENT_MODE", "claude")
@@ -310,15 +348,23 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
     assert client.post("/api/negotiate", json=request).status_code == 503
     contexts = []
     vote = {"decision": "accept", "reason": "The activity fits my schedule."}
+    debate = False
 
     def respond(request):
         body = json.loads(request.content)
         assert body["tool_choice"]["name"] == "vote"
         context = json.loads(body["messages"][0]["content"])
         contexts.append(context)
+        reply = vote
+        if debate and context["agent_id"] == "u01":
+            if not context["previous_decisions"]:
+                reply = {"decision": "counteroffer", "reason": "I'd prefer a music venue.",
+                         "alternative_id": context["feasible_activities"][1]["id"]}
+            else:
+                reply = {"decision": "accept", "reason": "Leo's timing works for me too.", "responds_to": "u02"}
         return httpx.Response(200, json={
             "id": "test", "type": "message", "role": "assistant", "model": body["model"],
-            "content": [{"type": "tool_use", "id": "test", "name": "vote", "input": vote}],
+            "content": [{"type": "tool_use", "id": "test", "name": "vote", "input": reply}],
             "stop_reason": "tool_use", "usage": {"input_tokens": 10, "output_tokens": 5},
         })
 
@@ -329,13 +375,35 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
     monkeypatch.setattr(agents, "Anthropic", offline_client)
     result = negotiate(client, group)
     assert len(contexts) == len(result["negotiation_log"]) == 4
-    assert len({context["budget"] for context in contexts}) == 4
+    assert len({context["agent_id"] for context in contexts}) == 4
     assert all(set(context) == {
-        "budget", "interests", "current_id", "feasible_activities", "previous_votes_by_activity",
+        "agent_id", "interests", "current_id", "feasible_activities", "previous_votes_by_activity", "previous_decisions",
     } for context in contexts)
     assert not any(result["plan"]["approvals"].values())
+    contexts.clear()
+    debate = True
+    result = negotiate(client, group)
+    assert len(contexts) == 8
+    for context in contexts[:4]:
+        assert context["previous_decisions"] == []
+        assert context["previous_votes_by_activity"] == {}
+    for context in contexts[4:]:
+        public = context["previous_decisions"]
+        assert [{k: v for k, v in row.items() if k != "name"} for row in public] == result["negotiation_log"][:4]
+        counter = next(row for row in public if row["agent_id"] == "u01")
+        assert counter["reason"] == "I'd prefer a music venue."
+        assert context["previous_votes_by_activity"] == {counter["proposal"]["id"]: 1, context["current_id"]: 3}
+        assert not any(key in json.dumps(public) for key in ('"budget"', '"interests"', '"availability"', '"tags"'))
+    debate = False
+    vote.update(responds_to="outsider")
+    assert client.post("/api/negotiate", json=request).status_code == 502
+    vote.pop("responds_to")
     vote.update(decision="counteroffer", alternative_id="unknown")
     assert client.post("/api/negotiate", json=request).status_code == 502
     vote.clear()
     vote.update(decision="reject", reason="I would prefer something else.")
+    contexts.clear()
     assert client.post("/api/negotiate", json=request).status_code == 409
+    assert len(contexts) == 12
+    assert all(c["previous_votes_by_activity"] == {} for c in contexts)
+    assert all(len(c["previous_decisions"]) == 4 for c in contexts[4:])
