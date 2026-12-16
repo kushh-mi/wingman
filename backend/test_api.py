@@ -363,7 +363,7 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
     request = {"group_id": group["id"]}
     assert client.post("/api/negotiate", json=request).status_code == 503
     contexts = []
-    vote = {"choice": "accept", "reason": "The activity fits my schedule."}
+    vote = {"choice": "accept Your Turn", "reason": "The activity fits my schedule."}
     debate = False
     long_reason = False
     omit_reply = False
@@ -375,8 +375,10 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
         contexts.append(context)
         schema = body["tools"][0]["input_schema"]
         assert body["tools"][0]["strict"] is True
+        current, *alternatives = context["feasible_activities"]
+        accept = f"accept {current['name']}"
         assert schema["properties"]["choice"]["enum"] == [
-            "accept", "reject", *[f"counteroffer {a['id']}" for a in context["feasible_activities"][1:]],
+            accept, "reject", *[f"counteroffer {a['name']} ({a['id']})" for a in alternatives],
         ]
         assert "maxLength" not in schema["properties"]["reason"]
         if context["previous_decisions"]:
@@ -387,14 +389,14 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
             assert "responds_to" not in schema["properties"]
         reply = vote
         if long_reason and context["agent_id"] == "u01" and "feedback" not in context:
-            reply = {"choice": "accept", "reason": "a" * 280}
+            reply = {"choice": accept, "reason": "a" * 280}
         if debate and context["agent_id"] == "u01":
             if not context["previous_decisions"]:
                 reply = {"choice": schema["properties"]["choice"]["enum"][2], "reason": "I'd prefer a music venue."}
             else:
-                reply = {"choice": "accept", "reason": "Leo's timing works for me too.", "responds_to": "u02"}
+                reply = {"choice": accept, "reason": "Leo's timing works for me too.", "responds_to": "u02"}
         elif debate and context["previous_decisions"] and not omit_reply:
-            reply = {"choice": "accept", "reason": "Maya, the vinyl party costs more.", "responds_to": "u01"}
+            reply = {"choice": accept, "reason": "Maya, the vinyl party costs more.", "responds_to": "u01"}
         return httpx.Response(200, json={
             "id": "test", "type": "message", "role": "assistant", "model": body["model"],
             "content": [{"type": "tool_use", "id": "test", "name": "vote", "input": reply}],
@@ -440,6 +442,9 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
     omit_reply = True
     assert client.post("/api/negotiate", json=request).status_code == 502
     debate = False
+    vote.update(reason="I prefer Side B for the vinyl listening party.")
+    assert client.post("/api/negotiate", json=request).status_code == 502
+    vote.update(reason="I prefer the activity with snacks.")
     vote.update(responds_to="outsider")
     assert client.post("/api/negotiate", json=request).status_code == 502
     vote.pop("responds_to")
