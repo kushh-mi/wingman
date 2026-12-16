@@ -89,6 +89,7 @@ def ballot(
 ) -> tuple[Venue, list[AgentDecision]]:
     log = []
     tally = {}
+    balance_rank = {venue.id: index for index, venue in enumerate(options)}
 
     def decide(user: Profile) -> AgentDecision:
         if client is None:
@@ -119,5 +120,5 @@ def ballot(
             if not options:
                 break
             # In a tie, keep the more balanced option first.
-            options = sorted(options, key=lambda v: tally[v.id], reverse=True)
+            options = sorted(options, key=lambda v: (-tally[v.id], balance_rank[v.id]))
     raise HTTPException(409, "Agents could not agree on an activity. Try another group.")

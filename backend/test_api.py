@@ -11,7 +11,7 @@ from anthropic import Anthropic
 from fastapi.testclient import TestClient
 
 from . import agents, main, modal_app, models
-from .engine import find_groups
+from .engine import find_groups, rank_activities
 from .inventory import DURATION, seed
 from .scoring import balanced
 
@@ -240,6 +240,25 @@ def test_modal_batch_routing(client, monkeypatch):
         assert response["modal_metrics"]["tasks_completed"] > 1
     monkeypatch.setattr(modal.Function, "from_name", Mock(side_effect=RuntimeError))
     assert client.post("/api/negotiate", json={"group_id": matched["groups"][0]["id"]}).status_code == 503
+
+
+def test_second_round_tie_restores_balanced_ranking(monkeypatch):
+    users, venues = seed(date.today())
+    members = [users[uid] for uid in ("u01", "u02", "u03", "u04")]
+    options, scores, _ = rank_activities(members, venues, "wingman", "New York", set())
+    best, second = options[:2]
+
+    def vote(user, choices, scores, tally):
+        if not tally:
+            return agents.Vote(decision="counteroffer", alternative_id=second.id, reason="Try second")
+        if tally.get(second.id) == 4 and user.id in ("u01", "u02"):
+            return agents.Vote(decision="counteroffer", alternative_id=best.id, reason="Prefer first")
+        return agents.Vote(decision="accept", reason="Agreed")
+
+    monkeypatch.setattr(agents, "fixture_vote", vote)
+    selected, log = agents.ballot(members, options, scores, None)
+    assert len(log) == 12
+    assert selected == best
 
 
 def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
