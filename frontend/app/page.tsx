@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, LoaderCircle } from "lucide-react";
 import { api, type Booking, type Disruption, type Matches, type Mode, type Proposal, type User } from "./api";
 import { GroupView } from "./group";
+import { Negotiation } from "./negotiation";
 import { Personalize } from "./personalize";
 import { currentPreferences, personalize, searchPreferences, type Preferences } from "./preferences";
 import { PlanView } from "./plan";
@@ -35,6 +36,7 @@ export default function Home() {
   const [index, setIndex] = useState(0);
   const [agents, setAgents] = useState<string | null>(null);
   const [proposal, setProposal] = useState<Proposal>();
+  const [replaying, setReplaying] = useState(false);
   const [booking, setBooking] = useState<Booking>();
   const [disruption, setDisruption] = useState<Disruption>();
   const [busy, setBusy] = useState(false);
@@ -86,6 +88,7 @@ export default function Home() {
 
   function reset() {
     setProposal(undefined);
+    setReplaying(false);
     setBooking(undefined);
     setDisruption(undefined);
     setError("");
@@ -117,6 +120,11 @@ export default function Home() {
     setProposal(result.data);
     setAgents(result.agents);
     setDisruption(undefined);
+    showReplay(result.data.negotiation_log.length > 0);
+  }
+
+  function showReplay(open: boolean) {
+    setReplaying(open);
     window.scrollTo({ top: 0 });
   }
 
@@ -139,7 +147,7 @@ export default function Home() {
         changePair={showPairing} />
       <main className="wrap">
         <div className="intro">
-          <h1>{booking ? <>You’re <em>booked</em></> : proposal ? <>Your <em>plan</em></> :
+          <h1>{replaying ? <>Agent <em>negotiation</em></> : booking ? <>You’re <em>booked</em></> : proposal ? <>Your <em>plan</em></> :
             mode === "wingman" ? <>Meet your <em>group</em></> : <>Find your <em>overlap</em></>}</h1>
           <Progress step={step} />
         </div>
@@ -153,8 +161,11 @@ export default function Home() {
           {prefs[mode] ? "No shared 90-minute slot. Adjust your calendar or try another pair." :
             "No shared plans for this pair in " + city + "."}
           <button className="text-btn" onClick={showPairing}>Choose another pair</button>
-        </div> : proposal ?
+        </div> : proposal && replaying ?
+          <Negotiation members={members} proposal={proposal} agents={agents}
+            booked={!!booking} close={() => showReplay(false)} /> : proposal ?
           <PlanView members={members} proposal={proposal} busy={busy} booking={booking} disruption={disruption}
+            replay={() => showReplay(true)}
             approve={id => run(async () => {
               const { data } = await api.approve(proposal.plan, id);
               setProposal({ ...proposal, plan: data.plan });

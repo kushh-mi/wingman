@@ -1,9 +1,9 @@
 import { useState } from "react";
 import {
-  ArrowRight, CalendarDays, Check, ChevronDown, CircleCheck, LoaderCircle, MapPin, RefreshCcw, Wallet,
+  ArrowRight, CalendarDays, Check, CircleCheck, LoaderCircle, MapPin, Play, RefreshCcw, Wallet,
 } from "lucide-react";
 import type { Booking, Disruption, Proposal, User } from "./api";
-import { day, Modal, percent, Portrait, price, time } from "./shared";
+import { day, Modal, percent, Portrait, price, time, venuePhoto } from "./shared";
 import { downloadBooking } from "./calendar";
 
 type PlanProps = {
@@ -16,46 +16,15 @@ type PlanProps = {
   book: () => void;
   replan: (change: Disruption) => void;
   restart: () => void;
+  replay: () => void;
 };
 
-function NegotiationLog({ members, votes }: { members: User[]; votes: Proposal["negotiation_log"] }) {
-  const rounds = Math.ceil(votes.length / members.length);
-  return (
-    <details className="panel log" open>
-      <summary>Negotiation log <span>{rounds} {rounds === 1 ? "round" : "rounds"}</span><ChevronDown size={18} /></summary>
-      {Array.from({ length: rounds }, (_, round) => (
-        <section key={round}>
-          <h3>Round {round + 1}</h3>
-          <div className="ballot">
-            {votes.slice(round * members.length, (round + 1) * members.length).map(vote => {
-              const user = members.find(u => u.id === vote.agent_id)!;
-              return (
-                <article key={user.id} className="vote">
-                  <div className="flex items-center gap-2">
-                    <span className="avatar"><Portrait user={user} /></span>
-                    <b>{user.name}’s agent</b>
-                  </div>
-                  <div className="my-2">
-                    <b className={vote.decision}>{vote.decision}</b>
-                    {vote.proposal && <span> · {vote.proposal.name}</span>}
-                  </div>
-                  <p>{vote.reason}</p>
-                </article>
-              );
-            })}
-          </div>
-        </section>
-      ))}
-    </details>
-  );
-}
-
-export function PlanView({ members, proposal, booking, disruption, busy, approve, book, replan, restart }: PlanProps) {
+export function PlanView({ members, proposal, booking, disruption, busy, approve, book, replan, restart, replay }: PlanProps) {
   const [editing, setEditing] = useState(false);
   const { plan, negotiation_log: votes } = proposal;
   const { activity, approvals } = plan;
   const count = members.filter(member => approvals[member.id]).length;
-  const photo = activity.name.toLowerCase().replaceAll(" ", "-");
+  const rounds = Math.ceil(votes.length / members.length);
   const change = (request: Disruption) => {
     setEditing(false);
     replan(request);
@@ -65,7 +34,7 @@ export function PlanView({ members, proposal, booking, disruption, busy, approve
     <div className="workspace plan">
       <div>
         <section className="panel venue">
-          <img src={`/${photo}.webp`} alt={activity.name} />
+          <img src={venuePhoto(activity)} alt={activity.name} />
           <div className="venue-body">
             <div className="flex items-center justify-between gap-3">
               <h2>{activity.name}</h2>
@@ -77,6 +46,11 @@ export function PlanView({ members, proposal, booking, disruption, busy, approve
               <li><MapPin />{activity.city}</li>
               <li><Wallet />{price(activity.cost_per_person, activity.currency)} per person</li>
             </ul>
+            {rounds > 0 && !disruption && (
+              <button className="replay-link" disabled={busy} onClick={replay}>
+                <Play size={15} /> Replay negotiation · {rounds} {rounds === 1 ? "round" : "rounds"}
+              </button>
+            )}
           </div>
         </section>
       </div>
@@ -125,7 +99,6 @@ export function PlanView({ members, proposal, booking, disruption, busy, approve
           <button className="text-btn" disabled={busy} onClick={restart}>{booking ? "Start over" : "Back to groups"}</button>
         </div>
       </section>
-      <NegotiationLog key={plan.version} members={members} votes={votes} />
       {editing && (
         <Modal title="What changed?" close={() => setEditing(false)}>
           <p>A new plan will replace this version and require four fresh approvals.</p>
