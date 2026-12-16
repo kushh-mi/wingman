@@ -373,12 +373,14 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
         context = json.loads(body["messages"][0]["content"])
         contexts.append(context)
         schema = body["tools"][0]["input_schema"]
+        assert body["tools"][0]["strict"] is True
+        assert "maxLength" not in schema["properties"]["reason"]
         if context["previous_decisions"]:
             peers = {d["agent_id"] for d in context["previous_decisions"]} - {context["agent_id"]}
             assert set(schema["properties"]["responds_to"]["enum"]) == peers
             assert "responds_to" in schema["required"]
         else:
-            assert "responds_to" not in schema["required"]
+            assert "responds_to" not in schema["properties"]
         reply = vote
         if long_reason and context["agent_id"] == "u01" and "feedback" not in context:
             reply = {"decision": "accept", "reason": "a" * 280}
