@@ -22,6 +22,16 @@ INTERESTS = [
     ["food", "outdoors", "games"], ["music", "crafts", "food"],
     ["art", "games", "food"], ["games", "music", "crafts"],
 ]
+# Synthetic favorites for the music fans in each circle.
+ARTISTS = {
+    0: ["Lorde", "Clairo", "Hozier"],
+    1: ["Frank Ocean", "SZA", "Radiohead"],
+    3: ["Kendrick Lamar", "Tyler, The Creator", "The Weeknd"],
+    4: ["Taylor Swift", "Billie Eilish", "Chappell Roan"],
+    7: ["Daft Punk", "Charli xcx", "Tame Impala"],
+    9: ["Beyoncé", "Rihanna", "Adele"],
+}
+
 # Name, description, start hour, price, capacity, interest tags
 SLOTS = [
     ("Lantern Market", "A guided tasting at the night market", 18, 22, 8, {"food", "outdoors"}),
@@ -66,6 +76,7 @@ def seed(today: date) -> tuple[dict[str, Profile], list[Venue]]:
             users[user_id] = Profile(
                 id=user_id, name=NAMES[i * 10 + j], age=24 + (i * 3 + j * 7) % 13,
                 city=city, friends=friends, matches=matches, interests=INTERESTS[j],
+                favorite_artists=ARTISTS.get(j, []),
                 budget=[45, 38, 33, 40, 28, 50, 34, 26, 35, 42][j],
                 availability=[local(city, saturday, hour) for hour in hours]
                 + [local(destination, trip, hour) for hour in hours],

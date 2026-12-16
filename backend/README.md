@@ -21,6 +21,12 @@ Open [the interactive API](http://localhost:8000/docs) to try the demo. The fron
 5. `POST /api/book` with `{"plan_id":"<plan id>","version":1}`. Repeated calls return the same **sandbox** reservation for that version.
 6. `POST /api/replan` with `{"plan_id":"<plan id>","disruption":"venue_cancelled"}` or `{"plan_id":"<plan id>","disruption":"participant_withdrawn","user_id":"u01"}`. The new version needs four fresh approvals. A disruption blocks the old version immediately. Retry the same request after a provider failure.
 
+## Personalizing a search
+
+`POST /api/match` optionally accepts `preferences` for the first seed. For example, `{"interests":["music","art"],"artists":["SZA"],"blocked_slots":[]}` replaces that participant’s demo interests and favorite artists for the search, negotiation and replans. Slot exclusions are ISO timestamps with offsets. Layover also accepts an `arrival` and `departure` pair on the seeded trip date. The calendar can exclude starts from inventory. It cannot add venue slots.
+
+Pair scores weight relationships at 45%, shared interests at 40% and budget similarity at 15%. A shared favorite artist adds 10 percentage points. Imported artists also enable music as an interest and add 10 points to that participant’s fit at music venues. Both scores cap at 100%. The directory lists synthetic favorites only. Remote scoring sends the personalized profiles to Modal, and Claude receives interests when enabled.
+
 ## Provider settings
 
 The API reads `backend/.env` on startup. Restart after changing modes. Local scoring and fixture votes work independently. Responses expose `X-Wingman-Data: synthetic` and `X-Wingman-Agents: fixture` or `claude`. Fixture reasons include `[Fixture]`. Each scoring batch reports its execution mode, completed tasks and elapsed milliseconds.

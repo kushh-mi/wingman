@@ -1,8 +1,8 @@
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
 
 Mode = Literal["wingman", "layover"]
 
@@ -19,6 +19,7 @@ class User(BaseModel):
     age: int = Field(ge=18)
     city: str
     interests: list[str]
+    favorite_artists: list[str] = Field(default_factory=list)
     friends: list[str]
     matches: list[str]
     budget: int
@@ -28,6 +29,7 @@ class User(BaseModel):
 
 class Profile(User):
     opted_in: bool
+    music_priority: bool = False
 
 
 class PairScore(BaseModel):
@@ -91,10 +93,24 @@ class Request(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+class Preferences(Request):
+    interests: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(min_length=1, max_length=12)
+    artists: list[Annotated[str, Field(min_length=1, max_length=120)]] = Field(default_factory=list, max_length=5)
+    blocked_slots: list[AwareDatetime] = Field(default_factory=list, max_length=24)
+    arrival: AwareDatetime | None = None
+    departure: AwareDatetime | None = None
+
+    @field_validator("interests")
+    @classmethod
+    def normalize(cls, values: list[str]) -> list[str]:
+        return list(dict.fromkeys(value.lower() for value in values))
+
+
 class MatchRequest(Request):
     mode: Mode
     city: str = Field(min_length=1)
     seed_user_ids: list[str] = Field(max_length=4)
+    preferences: Preferences | None = None
 
     @field_validator("seed_user_ids")
     @classmethod

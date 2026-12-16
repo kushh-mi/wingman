@@ -135,6 +135,47 @@ def test_invalid_seeds_and_requests(client):
     assert client.post("/api/book", json={"plan_id": "missing", "version": 1}).status_code == 404
 
 
+def test_personalized_search_is_isolated(client):
+    original = client.get("/api/users").json()
+    request = {
+        "mode": "wingman", "city": "New York", "seed_user_ids": ["u01", "u02"],
+        "preferences": {"interests": ["Music", "food", "art"], "artists": ["sza"]},
+    }
+    group = client.post("/api/match", json=request).json()["groups"][0]
+    baseline = match(client)["groups"][0]
+    assert group["pairing_scores"][0]["score"] == pytest.approx(baseline["pairing_scores"][0]["score"] + .1)
+    request["preferences"] = {"interests": ["crafts", "pottery"]}
+    changed = client.post("/api/match", json=request).json()["groups"][0]
+    assert changed["pairing_scores"][0]["score"] < baseline["pairing_scores"][0]["score"]
+    assert client.get("/api/users").json() == original
+    request["preferences"]["budget"] = 999
+    assert client.post("/api/match", json=request).status_code == 422
+
+
+def test_calendar_filters_survive_negotiation_and_replanning(client):
+    maya = client.get("/api/users").json()["users"][0]
+    trip = maya["travel_plans"][0]
+    early, late = maya["availability"][3:5]
+    prefs = {"interests": ["music"], "artists": ["SZA"], "blocked_slots": [early]}
+    request = {
+        "mode": "layover", "city": trip["city"], "seed_user_ids": ["u01", "u02"],
+        "preferences": prefs,
+    }
+    assert not client.post("/api/match", json=request).json()["groups"]
+    prefs.update(arrival=trip["arrival"], departure=trip["departure"].replace("T20:", "T22:"))
+    group = client.post("/api/match", json=request).json()["groups"][0]
+    match(client)
+    plan = negotiate(client, group)["plan"]
+    assert plan["activity"]["start_time"] == late
+    change = {"plan_id": plan["id"], "disruption": "venue_cancelled"}
+    replacement = client.post("/api/replan", json=change).json()["plan"]
+    assert replacement["activity"]["start_time"] == late
+    music = next(p for p in (plan, replacement) if p["activity"]["name"] == "Side B")
+    assert music["individual_scores"]["u01"] == pytest.approx(.3 + .25 + .2 * (1 - 29 / 45) + .1, abs=.0001)
+    prefs["arrival"] = prefs["departure"]
+    assert client.post("/api/match", json=request).status_code == 422
+
+
 def test_past_slots_cannot_be_matched_negotiated_or_newly_booked(client, monkeypatch):
     group = match(client)["groups"][0]
     booked = negotiate(client, group)["plan"]
