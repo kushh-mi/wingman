@@ -51,6 +51,7 @@ export type Decision = {
   decision: "accept" | "reject" | "counteroffer";
   reason: string;
   proposal?: Activity;
+  responds_to?: string | null;
 };
 
 export type Plan = {

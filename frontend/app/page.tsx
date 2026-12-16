@@ -36,6 +36,7 @@ export default function Home() {
   const [index, setIndex] = useState(0);
   const [agents, setAgents] = useState<string | null>(null);
   const [proposal, setProposal] = useState<Proposal>();
+  const [previousPlan, setPreviousPlan] = useState<Proposal["plan"]>();
   const [replaying, setReplaying] = useState(false);
   const [booking, setBooking] = useState<Booking>();
   const [disruption, setDisruption] = useState<Disruption>();
@@ -88,6 +89,7 @@ export default function Home() {
 
   function reset() {
     setProposal(undefined);
+    setPreviousPlan(undefined);
     setReplaying(false);
     setBooking(undefined);
     setDisruption(undefined);
@@ -165,16 +167,25 @@ export default function Home() {
           <Negotiation members={members} proposal={proposal} agents={agents}
             booked={!!booking} close={() => showReplay(false)} /> : proposal ?
           <PlanView members={members} proposal={proposal} busy={busy} booking={booking} disruption={disruption}
-            replay={() => showReplay(true)}
+            previousPlan={previousPlan} users={users} replay={() => showReplay(true)}
             approve={id => run(async () => {
               const { data } = await api.approve(proposal.plan, id);
               setProposal({ ...proposal, plan: data.plan });
             })}
-            book={() => run(async () => setBooking((await api.book(proposal.plan)).data))}
+            book={() => run(async () => {
+              const { data } = await api.book(proposal.plan);
+              if (data.status !== "confirmed" || data.booking_mode !== "sandbox" || !data.reservation_id?.trim()) {
+                throw new Error("The sandbox has not confirmed this reservation.");
+              }
+              setBooking(data);
+              window.scrollTo({ top: 0 });
+            })}
             replan={change => run(async () => {
               setDisruption(change);
               setBooking(undefined);
-              showProposal(await api.replan(proposal.plan, change));
+              const result = await api.replan(proposal.plan, change);
+              setPreviousPlan(proposal.plan);
+              showProposal(result);
             })}
             restart={() => {
               if (booking || disruption) search();

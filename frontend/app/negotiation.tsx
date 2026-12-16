@@ -25,24 +25,10 @@ function tally(votes: Decision[]) {
   return [...options.values()].sort((a, b) => b.count - a.count);
 }
 
-function messages(votes: Decision[], previous: Decision[], members: User[]) {
-  const replies: { vote: Decision; speakers: User[]; changedFrom?: Activity }[] = [];
-  for (const vote of votes) {
-    const speaker = members.find(member => member.id === vote.agent_id)!;
-    const prior = previous.find(item => item.agent_id === vote.agent_id);
-    const changedFrom = prior && prior.decision !== "reject" && vote.decision !== "reject" &&
-      vote.proposal && prior.proposal?.id !== vote.proposal.id ? prior.proposal : undefined;
-    // Fixture agents often return identical replies. Keep every speaker visible.
-    const same = replies.find(reply => reply.vote.reason === vote.reason &&
-      reply.vote.decision === vote.decision && reply.vote.proposal?.id === vote.proposal?.id &&
-      reply.changedFrom?.id === changedFrom?.id);
-    if (same) same.speakers.push(speaker);
-    else replies.push({ vote, speakers: [speaker], changedFrom });
-  }
-  return replies;
+function publicReason(vote: Decision) {
+  return vote.reason.replace(/^\[Fixture\]\s*/, "");
 }
 
-const names = new Intl.ListFormat("en", { type: "conjunction" });
 const decisions = {
   accept: { Icon: Check, label: "Accept" },
   counteroffer: { Icon: Repeat2, label: "Counteroffer" },
@@ -59,7 +45,7 @@ export function Negotiation({ members, proposal, agents, booked, close }: Props)
   const votes = log.slice(start, start + members.length).map(vote =>
     last && vote.decision === "accept" && !vote.proposal ? { ...vote, proposal: plan.activity } : vote);
   const previous = log.slice(Math.max(0, start - members.length), start);
-  const replies = messages(votes, previous, members);
+  const sharesArguments = "responds_to" in log[0];
   const options = tally(votes);
   const shared = tally(previous).filter(option => option.count > 0);
   const fixture = agents === "fixture" || log.some(vote => vote.reason.startsWith("[Fixture]"));
@@ -67,7 +53,7 @@ export function Negotiation({ members, proposal, agents, booked, close }: Props)
 
   useEffect(() => {
     if (last || !playing) return;
-    const timer = window.setTimeout(() => setRound(index => index + 1), 6500);
+    const timer = window.setTimeout(() => setRound(index => index + 1), 12000);
     return () => window.clearTimeout(timer);
   }, [round, playing, last]);
 
@@ -100,27 +86,40 @@ export function Negotiation({ members, proposal, agents, booked, close }: Props)
               <span className="relay-icon"><Network size={19} /></span>
               <div>
                 <b>Coordinator</b>
-                {previous.length > 0 && <p>Round {round} tally shared with all {members.length} agents
+                {previous.length > 0 && <p>Shared round {round} {sharesArguments ? "public arguments and " : ""}vote totals with all {members.length} agents
                   {" · "}{shared.length ? shared.map(({ activity, count }) =>
                     `${activity.name} (${count})`).join(", ") : "No votes in favor"}</p>}
                 <p>{current ? <>Up for a vote · <strong>{current.name}</strong> at {time(current.start_time)}</> :
                   "The agents compare activity options."}</p>
               </div>
             </div>
-            {replies.map(({ vote, speakers, changedFrom }) => {
+            {votes.map(vote => {
+              const speaker = members.find(member => member.id === vote.agent_id)!;
+              const prior = previous.find(item => item.agent_id === vote.agent_id);
+              const reply = previous.find(item => item.agent_id === vote.responds_to);
+              const peer = members.find(member => member.id === vote.responds_to);
+              const switched = prior?.proposal && vote.proposal && prior.proposal.id !== vote.proposal.id &&
+                prior.decision !== "reject" && vote.decision !== "reject";
+              const forced = switched && previous.some(item =>
+                item.decision === "reject" && item.proposal?.id === prior.proposal?.id);
               const { Icon, label } = decisions[vote.decision];
               return (
                 <article className={`reply ${vote.decision}`} key={vote.agent_id}>
-                  <div className="speakers">
-                    {speakers.map(user => <span key={user.id} className="avatar"><Portrait user={user} /></span>)}
-                  </div>
+                  <span className="avatar"><Portrait user={speaker} /></span>
                   <div className="bubble">
-                    <b>{names.format(speakers.map(user => user.name))}’s {speakers.length > 1 ? "agents" : "agent"}</b>
                     <div className="decision">
+                      <b>{speaker.name}’s agent</b>
                       <Icon size={16} /> {label}{vote.proposal && <> · {vote.proposal.name}</>}
-                      {changedFrom && <span>Switched from {changedFrom.name}</span>}
+                      {switched && <span>Switched from {prior.proposal?.name}{forced && " after a veto"}</span>}
+                      {prior?.decision === "reject" && vote.decision !== "reject" && <span>Previously rejected {prior.proposal?.name}</span>}
                     </div>
-                    <p>{vote.reason.replace(/^\[Fixture\]\s*/, "")}</p>
+                    {peer && reply && <details className="argument" open={!!switched} onToggle={event => {
+                      if (event.currentTarget.open && !switched) setPlaying(false);
+                    }}>
+                      <summary>{switched && !forced ? "Persuaded by" : "In reply to"} {peer.name}’s agent · Round {round}</summary>
+                      <blockquote>{publicReason(reply)}</blockquote>
+                    </details>}
+                    <p>{publicReason(vote)}</p>
                   </div>
                 </article>
               );
@@ -143,7 +142,7 @@ export function Negotiation({ members, proposal, agents, booked, close }: Props)
             <div className="handoff">
               {last ? <><CircleCheck size={20} /><p>All {members.length} agents chose <b>{plan.activity.name}</b>.
                 {booked ? " Everyone approved this plan." : " Each person decides whether to approve."}</p></> :
-                <><Network size={20} /><p>All {members.length} agents get these vote totals before round {round + 2}.
+                <><Network size={20} /><p>The coordinator shares {sharesArguments ? "each public argument, proposal and " : ""}vote totals with all {members.length} agents before round {round + 2}.
                   {votes.some(v => v.decision === "reject") && " The coordinator removes the rejected activity."}</p></>}
             </div>
             <button className="primary" onClick={last ? close : () => {
