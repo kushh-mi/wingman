@@ -66,7 +66,9 @@ def eligible_slots(
     venues: list[Venue], city: str, cancelled: set[str],
 ) -> Iterator[Venue]:
     for venue in venues:
-        if venue.city.casefold() == city.casefold() and venue.capacity >= 4 and venue.id not in cancelled:
+        if venue.city.casefold() != city.casefold() or venue.id in cancelled:
+            continue
+        if venue.capacity >= 4 and not venue.has_started():
             yield venue
 
 

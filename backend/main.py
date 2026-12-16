@@ -130,6 +130,8 @@ def create_app() -> FastAPI:
             if not all(state.plan.approvals.values()):
                 raise HTTPException(409, "All four participants must approve this version")
             if not state.reservation:
+                if state.plan.activity.has_started():
+                    raise HTTPException(409, "The activity has already started")
                 state.reservation = Reservation()
             return state.reservation
 

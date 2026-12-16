@@ -1,6 +1,6 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from threading import Event
 from unittest.mock import Mock
 
@@ -10,7 +10,7 @@ import pytest
 from anthropic import Anthropic
 from fastapi.testclient import TestClient
 
-from . import agents, main, modal_app
+from . import agents, main, modal_app, models
 from .engine import find_groups
 from .inventory import DURATION, seed
 from .scoring import balanced
@@ -102,7 +102,7 @@ def test_matching_and_negotiation(client, mode, city):
 
 
 def test_hard_constraints():
-    users, venues = seed(date(2026, 1, 1))
+    users, venues = seed(date.today())
     venue = venues[0]
     seeds = ["u01", "u02", "u03", "u04"]
 
@@ -133,6 +133,23 @@ def test_invalid_seeds_and_requests(client):
         assert response.status_code == status
     assert client.post("/api/negotiate", json={"group_id": "missing"}).status_code == 404
     assert client.post("/api/book", json={"plan_id": "missing", "version": 1}).status_code == 404
+
+
+def test_past_slots_cannot_be_matched_negotiated_or_newly_booked(client, monkeypatch):
+    group = match(client)["groups"][0]
+    booked = negotiate(client, group)["plan"]
+    unbooked = negotiate(client, group)["plan"]
+    approve_all(client, booked)
+    approve_all(client, unbooked)
+    reservation = client.post("/api/book", json=key(booked)).json()
+
+    clock = Mock()
+    clock.now.return_value = datetime.now(timezone.utc) + timedelta(weeks=3)
+    monkeypatch.setattr(models, "datetime", clock)
+    assert client.post("/api/book", json=key(booked)).json() == reservation
+    assert client.post("/api/book", json=key(unbooked)).status_code == 409
+    assert client.post("/api/negotiate", json={"group_id": group["id"]}).status_code == 409
+    assert not match(client)["groups"]
 
 
 def test_book_once_after_all_humans_approve(client):

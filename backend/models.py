@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Literal
 from uuid import uuid4
 
@@ -53,6 +53,9 @@ class Activity(BaseModel):
     start_time: datetime
     cost_per_person: int
     currency: str
+
+    def has_started(self) -> bool:
+        return self.start_time <= datetime.now(timezone.utc)
 
 
 class Venue(Activity):
