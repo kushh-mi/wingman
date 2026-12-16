@@ -8,6 +8,7 @@ import { downloadBooking } from "./calendar";
 
 type PlanProps = {
   members: User[];
+  users: User[];
   proposal: Proposal;
   previousPlan?: Plan;
   booking?: Booking;
@@ -20,7 +21,13 @@ type PlanProps = {
   replay: () => void;
 };
 
-function Changes({ before, after }: { before: Plan; after: Plan }) {
+function Changes({ before, after, users }: { before: Plan; after: Plan; users: User[] }) {
+  function changedParticipants(from: Plan, to: Plan) {
+    return from.member_ids.filter(id => !to.member_ids.includes(id))
+      .map(id => users.find(user => user.id === id)?.name ?? id).join(", ");
+  }
+  const departing = changedParticipants(before, after);
+  const joining = changedParticipants(after, before);
   const rows = [
     ["Activity", (plan: Plan) => plan.activity.name],
     ["Local time", (plan: Plan) => day(plan.activity.start_time) + " · " + time(plan.activity.start_time)],
@@ -36,6 +43,9 @@ function Changes({ before, after }: { before: Plan; after: Plan }) {
           <tr><th scope="col">Plan</th><th scope="col">Before · v{before.version}</th><th scope="col">After · v{after.version}</th></tr>
         </thead>
         <tbody>
+          {(departing || joining) && (
+            <tr><th scope="row">Participant</th><td>{departing || "—"}</td><td className="changed">{joining || "—"}</td></tr>
+          )}
           {rows.map(([label, value]) => (
             <tr key={label}><th scope="row">{label}</th><td>{value(before)}</td>
               <td className={value(before) !== value(after) ? "changed" : ""}>{value(after)}</td>
@@ -80,7 +90,7 @@ function Confirmations({ plan, booking, members }: { plan: Plan; booking: Bookin
   );
 }
 
-export function PlanView({ members, proposal, previousPlan, booking, disruption, busy, approve, book, replan, restart, replay }: PlanProps) {
+export function PlanView({ members, users, proposal, previousPlan, booking, disruption, busy, approve, book, replan, restart, replay }: PlanProps) {
   const [editing, setEditing] = useState(false);
   const { plan, negotiation_log: votes } = proposal;
   const { activity, approvals } = plan;
@@ -120,7 +130,7 @@ export function PlanView({ members, proposal, previousPlan, booking, disruption,
 
   return (
     <div className="workspace plan">
-      {previousPlan && !disruption && <Changes before={previousPlan} after={plan} />}
+      {previousPlan && !disruption && <Changes before={previousPlan} after={plan} users={users} />}
       <div>
         <section className="panel venue">
           <img src={venuePhoto(activity)} alt={activity.name} />

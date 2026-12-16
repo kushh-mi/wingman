@@ -167,7 +167,7 @@ export default function Home() {
           <Negotiation members={members} proposal={proposal} agents={agents}
             booked={!!booking} close={() => showReplay(false)} /> : proposal ?
           <PlanView members={members} proposal={proposal} busy={busy} booking={booking} disruption={disruption}
-            previousPlan={previousPlan} replay={() => showReplay(true)}
+            previousPlan={previousPlan} users={users} replay={() => showReplay(true)}
             approve={id => run(async () => {
               const { data } = await api.approve(proposal.plan, id);
               setProposal({ ...proposal, plan: data.plan });
