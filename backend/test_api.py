@@ -366,6 +366,7 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
     vote = {"decision": "accept", "reason": "The activity fits my schedule."}
     debate = False
     long_reason = False
+    omit_reply = False
 
     def respond(request):
         body = json.loads(request.content)
@@ -378,7 +379,7 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
         if context["previous_decisions"]:
             peers = {d["agent_id"] for d in context["previous_decisions"]} - {context["agent_id"]}
             assert set(schema["properties"]["responds_to"]["enum"]) == peers
-            assert "responds_to" in schema["required"]
+            assert ("responds_to" in schema["required"]) == debate
         else:
             assert "responds_to" not in schema["properties"]
         reply = vote
@@ -390,6 +391,8 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
                          "alternative_id": context["feasible_activities"][1]["id"]}
             else:
                 reply = {"decision": "accept", "reason": "Leo's timing works for me too.", "responds_to": "u02"}
+        elif debate and context["previous_decisions"] and not omit_reply:
+            reply = {"decision": "accept", "reason": "Maya, the vinyl party costs more.", "responds_to": "u01"}
         return httpx.Response(200, json={
             "id": "test", "type": "message", "role": "assistant", "model": body["model"],
             "content": [{"type": "tool_use", "id": "test", "name": "vote", "input": reply}],
@@ -430,6 +433,9 @@ def test_claude_structured_votes_and_invalid_proposals(client, monkeypatch):
         assert counter["reason"] == "I'd prefer a music venue."
         assert context["previous_votes_by_activity"] == {counter["proposal"]["id"]: 1, context["current_id"]: 3}
         assert not any(key in json.dumps(public) for key in ('"budget"', '"interests"', '"availability"', '"tags"'))
+    # A participant staying with the original proposal must still link their reply.
+    omit_reply = True
+    assert client.post("/api/negotiate", json=request).status_code == 502
     debate = False
     vote.update(responds_to="outsider")
     assert client.post("/api/negotiate", json=request).status_code == 502

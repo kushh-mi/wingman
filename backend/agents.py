@@ -114,6 +114,12 @@ def fixture_vote(
     return Vote(decision="accept", reason=f"[Fixture] {reason}")
 
 
+def needs_reply(agent_id: str, previous: list[PublicDecision], options: list[Venue]) -> bool:
+    # A veto can force a switch without anyone having made a persuasive argument.
+    prior = next((vote for vote in previous if vote.agent_id == agent_id), None)
+    return prior is not None and any(option.id == prior.proposal.id for option in options)
+
+
 def claude_vote(
     client: Anthropic, user: Profile, options: list[Venue], tally: dict[str, int],
     previous: list[PublicDecision],
@@ -132,18 +138,19 @@ def claude_vote(
         "previous_votes_by_activity": tally,
         "previous_decisions": [vote.model_dump(mode="json") for vote in previous],
     }
+    require_reply = needs_reply(user.id, previous, options)
     try:
-        return request_vote(client, context)
+        return request_vote(client, context, require_reply)
     except ValidationError as exc:
         errors = exc.errors(include_input=False)
         if len(errors) != 1 or errors[0]["loc"] != ("reason",) or errors[0]["type"] != "string_too_long":
             raise
     # Retry only this participant, before publishing any votes for this round.
     context["feedback"] = "Your reason exceeded 250 characters. Vote again with a reason under 120 characters."
-    return request_vote(client, context)
+    return request_vote(client, context, require_reply)
 
 
-def request_vote(client: Anthropic, context: dict) -> Vote:
+def request_vote(client: Anthropic, context: dict, require_reply: bool) -> Vote:
     # Strict tool schemas support enums. Pydantic checks the reason length locally.
     current = context["feasible_activities"][0]
     alternatives = [activity["id"] for activity in context["feasible_activities"][1:]]
@@ -166,7 +173,8 @@ def request_vote(client: Anthropic, context: dict) -> Vote:
             "description": f"Pick the peer whose argument you address: {peers}.",
         }
         reason["description"] = "Start with the chosen peer's name. Respond to their specific point and explain your vote."
-        required.append("responds_to")
+        if require_reply:
+            required.append("responds_to")
         guidance = (
             "Reply directly to a peer by name about their previous argument. Set responds_to to their ID. "
             "The current activity leads after votes and group fit. Seek agreement within three rounds. "
@@ -251,14 +259,8 @@ def ballot(
                 raise ValueError("Invalid counteroffer")
         elif vote.alternative_id is not None:
             raise ValueError("Only counteroffers can specify an alternative")
-        prior = next((v for v in previous if v.agent_id == user.id), None)
-        voluntary_switch = (
-            prior and prior.decision != "reject" and vote.decision != "reject"
-            and prior.proposal.id != proposal.id
-            and any(option.id == prior.proposal.id for option in options)
-        )
-        if client is not None and voluntary_switch and vote.responds_to is None:
-            raise ValueError("A change of position must cite a previous argument")
+        if client is not None and vote.responds_to is None and needs_reply(user.id, previous, options):
+            raise ValueError("A follow-up vote must cite a previous argument")
         return AgentDecision(
             agent_id=user.id, decision=vote.decision, reason=vote.reason,
             proposal=Activity.model_validate(proposal.model_dump()), responds_to=vote.responds_to,
